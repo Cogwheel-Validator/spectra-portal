@@ -24,7 +24,7 @@ FROM debian:13-slim AS tini-getter
 RUN apt-get update && apt-get install -y tini --no-install-recommends
 
 # Google does not publish versioned node tags; the digest pins the build and dependabot bumps it
-FROM gcr.io/distroless/nodejs24-debian13:latest@sha256:24bc0fe0225c7518f202a822587dad74fe143b96326b81fe5cc08c1df8bed03e AS distroless
+FROM gcr.io/distroless/nodejs24-debian13:latest@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55 AS distroless
 
 WORKDIR /app
 
