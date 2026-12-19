@@ -104,16 +104,16 @@ export default function ChainSection(props: ChainSelectionProps): ReactElement {
     const isChainDisabled = isPending || (requireOtherChain && !otherChainId);
 
     return (
-        <div className="bg-slate-700/50 rounded-xl p-6 space-y-4">
+        <div className="bg-base-content/10 rounded-xl p-6 space-y-4">
             {/* Chain Header */}
             <div className="flex flex-row justify-between items-center">
-                <h2 className="text-lg font-semibold text-white">{title}</h2>
+                <h2 className="text-lg font-semibold text-base-content">{title}</h2>
                 {chainData && (
                     <Link
                         href={chainData.explorer_details.base_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="tooltip text-slate-400 hover:text-white transition-colors"
+                        className="tooltip text-base-content/60 hover:text-base-content transition-colors"
                         data-tip="Chain Explorer"
                     >
                         <FaWpexplorer className="size-6" />
@@ -128,13 +128,13 @@ export default function ChainSection(props: ChainSelectionProps): ReactElement {
                     alt={chainData?.name || "No Chain Selected"}
                     width={80}
                     height={80}
-                    className={`rounded-full size-20 bg-slate-900 
+                    className={`rounded-full size-20 bg-base-300 
                         ${
                             chainData
                                 ? isFromChain
-                                    ? "border-[3px] border-orange-500 shadow-xl shadow-orange-800/70"
-                                    : "border-[3px] border-teal-400 shadow-xl shadow-teal-700/70"
-                                : "border-[3px] border-slate-600"
+                                    ? "border-[3px] border-primary shadow-xl shadow-orange-800/70"
+                                    : "border-[3px] border-accent shadow-xl shadow-teal-700/70"
+                                : "border-[3px] border-base-content/15"
                         }`}
                 />
             </div>
@@ -150,8 +150,8 @@ export default function ChainSection(props: ChainSelectionProps): ReactElement {
             />
 
             {/* Asset Dropdown */}
-            <div className="pt-4 border-t border-slate-600/50">
-                <h3 className="text-sm font-medium text-slate-300 mb-2">{assetTitle}</h3>
+            <div className="pt-4 border-t border-base-content/15">
+                <h3 className="text-sm font-medium text-base-content/80 mb-2">{assetTitle}</h3>
                 <AssetDropdown
                     tokens={availableTokens}
                     selectedDenom={tokenSymbol}

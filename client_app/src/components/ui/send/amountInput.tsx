@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import type { ClientToken } from "@/components/modules/tomlTypes";
 
 interface AmountInputProps {
@@ -8,8 +8,11 @@ interface AmountInputProps {
     onChange: (value: string) => void;
     token: ClientToken | null;
     disabled?: boolean;
+    /** Spendable balance as a plain decimal string (no grouping), used by Half / Max */
     balance?: string;
     label?: string;
+    hasError?: boolean;
+    placeholder?: string;
 }
 
 export default function AmountInput({
@@ -19,9 +22,9 @@ export default function AmountInput({
     disabled = false,
     balance,
     label = "Amount",
+    hasError = false,
+    placeholder,
 }: AmountInputProps) {
-    const [isFocused, setIsFocused] = useState(false);
-
     const handleChange = useCallback(
         (e: React.ChangeEvent<HTMLInputElement>) => {
             const newValue = e.target.value;
@@ -34,90 +37,53 @@ export default function AmountInput({
     );
 
     const handleMaxClick = useCallback(() => {
-        if (balance) {
-            onChange(balance);
-        }
+        if (balance) onChange(balance);
     }, [balance, onChange]);
 
     const handleHalfClick = useCallback(() => {
-        if (balance) {
-            const halfBalance = (Number.parseFloat(balance) / 2).toString();
-            onChange(halfBalance);
-        }
-    }, [balance, onChange]);
+        if (!balance || !token) return;
+        const half = Number.parseFloat(balance) / 2;
+        // Trim to the token's precision so the value stays valid in base units
+        onChange(half.toFixed(Math.min(token.decimals ?? 6, 8)).replace(/\.?0+$/, ""));
+    }, [balance, token, onChange]);
 
     const isDisabled = disabled || !token;
+    const canQuick = !!balance && !isDisabled && Number.parseFloat(balance) > 0;
 
     return (
-        <div className="space-y-2">
-            <div className="flex justify-between items-center">
-                <span className="text-sm font-medium text-gray-300">{label}</span>
-                {balance && token && (
-                    <span className="text-xs text-slate-400">
-                        Balance: {balance} {token.symbol}
-                    </span>
-                )}
-            </div>
-
-            <div
-                className={`
-                    relative flex items-center
-                    bg-slate-800/50 rounded-lg border
-                    transition-all duration-200
-                    ${isDisabled ? "border-slate-700 opacity-50" : isFocused ? "border-slate-400 ring-2 ring-slate-500/50" : "border-slate-600/50 hover:border-slate-500"}
-                `}
-            >
-                <input
-                    type="text"
-                    inputMode="decimal"
-                    placeholder={isDisabled ? "Select destination asset first" : "0.00"}
-                    value={value}
-                    onChange={handleChange}
-                    onFocus={() => setIsFocused(true)}
-                    onBlur={() => setIsFocused(false)}
-                    disabled={isDisabled}
-                    className={`
-                        flex-1 px-4 py-3 bg-transparent text-white text-lg font-medium
-                        placeholder-slate-500 focus:outline-none
-                        ${isDisabled ? "cursor-not-allowed" : ""}
-                    `}
-                />
-
-                {/* Token Symbol Badge */}
-                {token && (
-                    <div className="flex items-center gap-2 pr-4">
-                        {/* Quick Amount Buttons */}
-                        {balance && !isDisabled && (
-                            <div className="flex gap-1">
-                                <button
-                                    type="button"
-                                    onClick={handleHalfClick}
-                                    className="px-2 py-1 text-xs font-medium text-slate-400 bg-slate-700/50 rounded hover:bg-slate-700 hover:text-white transition-colors"
-                                >
-                                    50%
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={handleMaxClick}
-                                    className="px-2 py-1 text-xs font-medium text-slate-400 bg-slate-700/50 rounded hover:bg-slate-700 hover:text-white transition-colors"
-                                >
-                                    MAX
-                                </button>
-                            </div>
-                        )}
-                        <span className="text-slate-300 font-medium">{token.symbol}</span>
-                    </div>
-                )}
-            </div>
-
-            {/* Validation Message */}
-            {value && token && Number.parseFloat(value) > 0 && (
-                <div className="text-xs text-slate-400">
-                    {Number.parseFloat(value).toLocaleString()} {token.symbol}
-                    {balance && Number.parseFloat(value) > Number.parseFloat(balance) && (
-                        <span className="text-red-400 ml-2">Exceeds balance</span>
-                    )}
-                </div>
+        <div className="flex items-center gap-2.5">
+            <input
+                type="text"
+                inputMode="decimal"
+                aria-label={label}
+                placeholder={
+                    placeholder ?? (isDisabled ? "Select destination asset first" : "0.00")
+                }
+                value={value}
+                onChange={handleChange}
+                disabled={isDisabled}
+                className={`flex-1 min-w-0 bg-transparent font-mono text-2xl sm:text-[28px] font-semibold
+                    placeholder:text-base-content/30 placeholder:font-normal focus:outline-none
+                    ${hasError ? "text-error" : ""}
+                    ${isDisabled ? "cursor-not-allowed placeholder:text-base-content/40 placeholder:text-base" : ""}`}
+            />
+            {canQuick && (
+                <>
+                    <button
+                        type="button"
+                        onClick={handleHalfClick}
+                        className="h-8 px-3 rounded-lg border border-base-content/15 text-xs font-semibold text-base-content/80 hover:bg-base-content/5 transition-colors"
+                    >
+                        Half
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handleMaxClick}
+                        className="h-8 px-3 rounded-lg border border-primary/40 bg-primary/10 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors"
+                    >
+                        Max
+                    </button>
+                </>
             )}
         </div>
     );

@@ -21,6 +21,8 @@ interface UseTransferFormStateReturn {
     handleSendTokenChange: (tokenDenom: string) => void;
     handleReceiveTokenChange: (tokenDenom: string) => void;
     handleAmountChange: (value: string, debouncedUpdate: (value: string) => void) => void;
+    /** swap source and destination (chains and tokens) */
+    handleFlip: () => void;
 }
 
 interface UseTransferFormStateProps {
@@ -124,6 +126,23 @@ export function useTransferFormState({
         [],
     );
 
+    const handleFlip = useCallback(() => {
+        if (!sendChain || !receiveChain) return;
+        setSendChain(receiveChain);
+        setReceiveChain(sendChain);
+        setSendToken(receiveToken);
+        setReceiveToken(sendToken);
+        // The old amount was denominated in the old send token
+        setAmount("");
+        updateURL({
+            from_chain: receiveChain,
+            to_chain: sendChain,
+            send_asset: receiveToken,
+            receive_asset: sendToken,
+            amount: "",
+        });
+    }, [sendChain, receiveChain, sendToken, receiveToken, updateURL]);
+
     return {
         sendChain,
         receiveChain,
@@ -143,5 +162,6 @@ export function useTransferFormState({
         handleSendTokenChange,
         handleReceiveTokenChange,
         handleAmountChange,
+        handleFlip,
     };
 }

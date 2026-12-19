@@ -601,7 +601,11 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
                     client = await SigningStargateClient.connectWithSigner(
                         randomHealthyRpc,
                         offlineSigner,
-                        { gasPrice, registry, aminoTypes },
+                        {
+                            gasPrice,
+                            registry,
+                            aminoTypes,
+                        },
                     );
                 } catch (error) {
                     clientLogger.error(

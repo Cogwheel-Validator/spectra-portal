@@ -173,8 +173,12 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
                 switch (step.type) {
                     case "ibc_transfer":
                     case "multi-hop": {
+                        // The final hop goes to the recipient chosen on the form, which may
+                        // differ from the connected wallet; earlier hops use our own wallet.
                         const receiverAddress =
-                            getAddress(step.toChain) || transfer.state.receiverAddress;
+                            step.toChain === transfer.state.toChainId
+                                ? transfer.state.receiverAddress || getAddress(step.toChain)
+                                : getAddress(step.toChain) || transfer.state.receiverAddress;
                         if (!receiverAddress) {
                             return {
                                 success: false,
@@ -210,8 +214,9 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
                         // For 2 inbound legs: the receiver is the user's address on intermediate chain (PFM forwards)
                         const receiverMs =
                             executionMs?.ibcReceiver ||
-                            getAddress(step.toChain) ||
-                            transfer.state.receiverAddress;
+                            (step.toChain === transfer.state.toChainId
+                                ? transfer.state.receiverAddress || getAddress(step.toChain)
+                                : getAddress(step.toChain) || transfer.state.receiverAddress);
 
                         if (!receiverMs) {
                             return {
@@ -373,6 +378,7 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
             sendTransaction,
             transfer.state.pathfinderResponse,
             transfer.state.receiverAddress,
+            transfer.state.toChainId,
             transfer.state.slippageBps,
         ],
     );

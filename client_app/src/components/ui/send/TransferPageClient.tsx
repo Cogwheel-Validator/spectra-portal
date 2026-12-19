@@ -6,6 +6,7 @@ import type { ClientConfig } from "@/components/modules/tomlTypes";
 import HistoryPanel from "@/components/ui/history/historyPanel";
 import SendUI from "@/components/ui/send/senderUi";
 import TransferTracker from "@/components/ui/tracking/transferTracker";
+import ConnectedChains from "@/components/ui/wallet/connectedChains";
 import { TaskProvider } from "@/context/taskProvider";
 import { TransferProvider, useTransfer } from "@/context/transferContext";
 import type { TransactionWithMeta } from "@/hooks/useTransactionHistory";
@@ -74,26 +75,38 @@ function TransferPageInner({
         return <TransferTracker config={config} onBack={handleBackToTransfer} />;
     }
 
-    // Show transfer form
-    // On PC: Full viewport height with flex layout (no scroll)
-    // On Mobile/Tablet: Normal scrollable layout
+    // Transfer form on the left; recent transfers and connected chains on the right
+    // (stacked below the form on small screens).
     return (
-        <div className="w-full max-w-5xl mx-auto px-4 py-6 lg:py-0 lg:h-full lg:flex lg:flex-col lg:justify-center">
-            <div className="space-y-4 lg:space-y-5">
-                {/* History Panel - collapsible, above the form */}
+        <div className="w-full max-w-300 mx-auto grid lg:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
+            <SendUI
+                config={config}
+                sendChain={initialSendChain}
+                receiveChain={initialReceiveChain}
+                sendToken={initialSendToken}
+                receiveToken={initialReceiveToken}
+                amount={initialAmount}
+                pathfinderUrl={pathfinderUrl}
+            />
+            <aside className="flex flex-col gap-4 lg:sticky lg:top-24">
                 <HistoryPanel config={config} onResume={handleResume} onRetry={handleRetry} />
-
-                {/* Transfer Form */}
-                <SendUI
-                    config={config}
-                    sendChain={initialSendChain}
-                    receiveChain={initialReceiveChain}
-                    sendToken={initialSendToken}
-                    receiveToken={initialReceiveToken}
-                    amount={initialAmount}
-                    pathfinderUrl={pathfinderUrl}
-                />
-            </div>
+                <ConnectedChains chains={config.chains} />
+                <a
+                    href="https://docs.cogwheel.zone/spectra-portal"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-3 px-4 py-4 surface-glow border border-base-content/10 rounded-2xl no-underline hover:border-base-content/25 transition-colors"
+                >
+                    <span className="flex flex-col gap-0.5">
+                        <span className="text-[13.5px] font-semibold text-base-content">
+                            New to IBC transfers?
+                        </span>
+                        <span className="text-xs text-base-content/55">
+                            How Smart and Manual routes work →
+                        </span>
+                    </span>
+                </a>
+            </aside>
         </div>
     );
 }

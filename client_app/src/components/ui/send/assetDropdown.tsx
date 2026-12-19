@@ -122,125 +122,117 @@ export default function AssetDropdown({
             );
         }
         return (
-            <div className="w-7 h-7 rounded-full bg-linear-to-br from-slate-600 to-slate-700 flex items-center justify-center">
-                <Coins className="w-4 h-4 text-slate-300" />
+            <div className="size-7 rounded-full bg-base-content/10 flex items-center justify-center">
+                <Coins className="size-4 text-base-content/70" />
             </div>
         );
     };
 
-    const TokenRow = ({ token, isSelected }: { token: ClientToken; isSelected: boolean }) => (
-        <button
-            key={token.denom}
-            type="button"
-            onClick={() => handleSelect(token.denom)}
-            className={`
-                w-full flex items-center gap-3 px-4 py-3 text-left
-                transition-colors duration-150
-                ${isSelected ? "bg-slate-700/50" : "hover:bg-slate-700/30"}
-            `}
-        >
-            {showIcon && <TokenIcon token={token} />}
-            <div className="flex flex-col flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                    <span className="font-medium text-white">{token.symbol}</span>
-                    {!token.is_native && (
-                        <span className="text-xs px-1.5 py-0.5 bg-slate-600/50 rounded text-slate-400">
-                            IBC
-                        </span>
-                    )}
+    const TokenRow = ({ token, isSelected }: { token: ClientToken; isSelected: boolean }) => {
+        const bal = balanceMap.get(token.denom);
+        return (
+            <button
+                key={token.denom}
+                type="button"
+                onClick={() => handleSelect(token.denom)}
+                className={`w-full flex items-center gap-3 px-2.5 py-2 text-left rounded-lg transition-colors ${
+                    isSelected ? "bg-primary/10" : "hover:bg-base-content/5"
+                }`}
+            >
+                {showIcon && <TokenIcon token={token} />}
+                <div className="flex flex-col flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                        <span className="text-[13px] font-semibold">{token.symbol}</span>
+                        {!token.is_native && (
+                            <span className="text-[10.5px] px-1.5 rounded border border-base-content/15 bg-base-content/5 text-base-content/60">
+                                IBC
+                            </span>
+                        )}
+                    </div>
+                    <span className="text-[11px] text-base-content/55 truncate">
+                        {token.name}
+                        {token.origin_chain_name && !token.is_native
+                            ? ` · from ${token.origin_chain_name}`
+                            : ""}
+                    </span>
                 </div>
-                <span className="text-xs text-slate-400 truncate">{token.name}</span>
-            </div>
-            <div className="flex flex-col items-center">
-                {token.origin_chain_name && !token.is_native && (
-                    <span className="text-xs text-slate-500">from {token.origin_chain_name}</span>
-                )}
-                {balanceMap.get(token.denom) && (
-                    <span className="text-xs text-white">
-                        {formatBaseUnitsForDisplay(
-                            balanceMap.get(token.denom)?.toString() ?? "0",
-                            token.decimals ?? 6,
-                            2,
-                        )}{" "}
-                        {token.symbol}
+                {bal && (
+                    <span className="font-mono text-xs text-base-content/80">
+                        {formatBaseUnitsForDisplay(bal.toString(), token.decimals ?? 6, 2)}
                     </span>
                 )}
-            </div>
-            {isSelected && <span className="text-teal-400">✓</span>}
-        </button>
-    );
+                {isSelected && <span className="text-primary">✓</span>}
+            </button>
+        );
+    };
 
     return (
         <div className="relative" ref={dropdownRef}>
-            {label && <span className="text-sm font-medium text-gray-300 mb-1 block">{label}</span>}
+            {label && (
+                <span className="text-xs font-medium text-base-content/60 mb-1 block">{label}</span>
+            )}
 
-            {/* Trigger Button */}
             <button
                 type="button"
                 onClick={() => !disabled && setIsOpen(!isOpen)}
                 disabled={disabled}
+                aria-label={placeholder}
+                aria-expanded={isOpen}
                 className={`
-                    w-full flex items-center justify-between gap-3 px-4 py-3
-                    bg-slate-800/50 rounded-lg border border-slate-600/50
-                    transition-all duration-200
-                    ${disabled ? "opacity-50 cursor-not-allowed" : "hover:bg-slate-700/50 hover:border-slate-500 cursor-pointer"}
-                    ${isOpen ? "ring-2 ring-slate-500" : ""}
+                    w-full min-h-13 flex items-center gap-3 px-3 py-2 text-left
+                    bg-base-100 rounded-xl border border-base-content/10
+                    transition-colors duration-150
+                    ${disabled ? "opacity-50 cursor-not-allowed" : "hover:border-base-content/25 cursor-pointer"}
+                    ${isOpen ? "border-primary/60" : ""}
                 `}
             >
-                <div className="flex items-center gap-3">
-                    {selectedToken ? (
-                        <>
-                            {showIcon && <TokenIcon token={selectedToken} />}
-                            <div className="flex flex-col items-start">
-                                <span className="font-medium text-white">
-                                    {selectedToken.symbol}
-                                </span>
-                                <span className="text-xs text-slate-400">{selectedToken.name}</span>
-                            </div>
-                        </>
-                    ) : (
-                        <>
-                            <div className="w-7 h-7 rounded-full bg-slate-700 flex items-center justify-center">
-                                <Coins className="w-4 h-4 text-slate-400" />
-                            </div>
-                            <span className="text-slate-400">{placeholder}</span>
-                        </>
-                    )}
-                </div>
+                {selectedToken ? (
+                    <>
+                        {showIcon && <TokenIcon token={selectedToken} />}
+                        <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                            <span className="text-sm font-semibold truncate">
+                                {selectedToken.symbol}
+                            </span>
+                            <span className="text-[11.5px] text-base-content/55 truncate">
+                                {selectedToken.name}
+                            </span>
+                        </span>
+                    </>
+                ) : (
+                    <>
+                        <div className="size-7 shrink-0 rounded-full bg-base-content/10 flex items-center justify-center">
+                            <Coins className="size-4 text-base-content/55" />
+                        </div>
+                        <span className="flex-1 text-sm text-base-content/55">{placeholder}</span>
+                    </>
+                )}
                 <ChevronDown
-                    className={`w-5 h-5 text-slate-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
+                    className={`size-4 shrink-0 text-base-content/55 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
                 />
             </button>
 
-            {/* Dropdown Menu */}
             {isOpen && (
-                <div className="absolute z-50 w-full mt-2 bg-slate-800 border border-slate-600 rounded-lg shadow-xl overflow-hidden">
-                    {/* Search Input */}
-                    <div className="p-2 border-b border-slate-700">
-                        <input
-                            ref={inputRef}
-                            type="text"
-                            placeholder="Search assets..."
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            onKeyDown={handleKeyDown}
-                            className="w-full px-3 py-2 bg-slate-900/50 border border-slate-700 rounded-md text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-500"
-                        />
-                    </div>
-
-                    {/* Token List */}
-                    <div className="max-h-72 overflow-y-auto">
+                <div className="absolute z-50 left-0 right-0 mt-1.5 bg-base-100 border border-base-content/15 rounded-xl shadow-2xl p-1.5">
+                    <input
+                        ref={inputRef}
+                        type="text"
+                        placeholder="Search assets..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onKeyDown={handleKeyDown}
+                        className="w-full mb-1 px-3 py-2 text-sm bg-base-300 border border-base-content/10 rounded-lg placeholder:text-base-content/40 focus:outline-none focus:border-primary/60"
+                    />
+                    <div className="max-h-72 overflow-y-auto flex flex-col gap-px">
                         {filteredTokens.length === 0 ? (
-                            <div className="px-4 py-3 text-slate-400 text-center">
+                            <div className="px-3 py-3 text-sm text-base-content/55 text-center">
                                 No assets found
                             </div>
                         ) : (
                             <>
-                                {/* Native Tokens Section */}
                                 {nativeTokens.length > 0 && (
                                     <>
-                                        <div className="px-4 py-2 bg-slate-900/50 text-xs font-medium text-slate-400 uppercase tracking-wider">
-                                            Native Assets
+                                        <div className="px-2.5 pt-2 pb-1 font-mono text-[10.5px] tracking-widest text-base-content/55">
+                                            NATIVE ASSETS
                                         </div>
                                         {nativeTokens.map((token) => (
                                             <TokenRow
@@ -251,12 +243,10 @@ export default function AssetDropdown({
                                         ))}
                                     </>
                                 )}
-
-                                {/* IBC Tokens Section */}
                                 {ibcTokens.length > 0 && (
                                     <>
-                                        <div className="px-4 py-2 bg-slate-900/50 text-xs font-medium text-slate-400 uppercase tracking-wider">
-                                            IBC Assets
+                                        <div className="px-2.5 pt-2 pb-1 font-mono text-[10.5px] tracking-widest text-base-content/55">
+                                            IBC ASSETS
                                         </div>
                                         {ibcTokens.map((token) => (
                                             <TokenRow

@@ -13,7 +13,7 @@ interface HistoryPanelProps {
 }
 
 export default function HistoryPanel({ config, onResume, onRetry }: HistoryPanelProps) {
-    const [isExpanded, setIsExpanded] = useState(false);
+    const [isExpanded, setIsExpanded] = useState(true);
     const { transactions, isLoading, error, resumableCount, refresh } = useTransactionHistory(20);
 
     const handleToggle = useCallback(() => {
@@ -28,68 +28,70 @@ export default function HistoryPanel({ config, onResume, onRetry }: HistoryPanel
     const hasActionableItems = transactions.some((tx) => tx.isResumable || tx.isRetryable);
 
     return (
-        <div className="bg-slate-800/30 rounded-xl border border-slate-700/50 overflow-hidden">
+        <div className="surface-glow rounded-2xl border border-base-content/10 overflow-hidden">
             {/* Header / Toggle Button */}
             <button
                 type="button"
                 onClick={handleToggle}
-                className="w-full flex items-center justify-between px-6 py-4 hover:bg-slate-700/30 transition-colors"
+                className="w-full flex items-center justify-between px-4.5 py-3.5 hover:bg-base-content/10 transition-colors"
             >
                 <div className="flex items-center gap-3">
-                    <History className="w-5 h-5 text-slate-400" />
-                    <span className="font-medium text-white">Recent Transfers</span>
+                    <History className="w-5 h-5 text-base-content/60" />
+                    <span className="font-medium text-base-content">Recent Transfers</span>
 
                     {/* Badge for resumable/actionable items */}
                     {!isLoading && (
                         <>
-                            <span className="text-sm text-slate-400">({transactions.length})</span>
+                            <span className="text-sm text-base-content/60">
+                                ({transactions.length})
+                            </span>
                             {resumableCount > 0 && (
-                                <span className="px-2 py-0.5 text-xs font-medium bg-amber-500/20 text-amber-400 rounded-full">
+                                <span className="px-2 py-0.5 text-xs font-medium bg-warning/20 text-warning rounded-full">
                                     {resumableCount} resumable
                                 </span>
                             )}
                         </>
                     )}
 
-                    {isLoading && <Loader2 className="w-4 h-4 text-slate-400 animate-spin" />}
+                    {isLoading && <Loader2 className="w-4 h-4 text-base-content/60 animate-spin" />}
                 </div>
 
                 <div className="flex items-center gap-2">
                     {hasActionableItems && !isExpanded && (
-                        <span className="text-xs text-amber-400">Action needed</span>
+                        <span className="text-xs text-warning">Action needed</span>
                     )}
                     {isExpanded ? (
-                        <ChevronUp className="w-5 h-5 text-slate-400" />
+                        <ChevronUp className="w-5 h-5 text-base-content/60" />
                     ) : (
-                        <ChevronDown className="w-5 h-5 text-slate-400" />
+                        <ChevronDown className="w-5 h-5 text-base-content/60" />
                     )}
                 </div>
             </button>
 
             {/* Expandable Content */}
             {isExpanded && (
-                <div className="border-t border-slate-700/50">
+                <div className="border-t border-base-content/15">
                     {isLoading ? (
                         <div className="flex items-center justify-center py-8">
-                            <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
+                            <Loader2 className="w-6 h-6 text-base-content/60 animate-spin" />
                         </div>
                     ) : error ? (
-                        <div className="px-6 py-4 text-center">
-                            <p className="text-red-400 text-sm">{error}</p>
+                        <div className="px-4.5 py-4 text-center">
+                            <p className="text-error text-sm">{error}</p>
                             <button
                                 type="button"
                                 onClick={refresh}
-                                className="mt-2 text-xs text-teal-400 hover:text-teal-300"
+                                className="mt-2 text-xs text-accent hover:text-accent"
                             >
                                 Try again
                             </button>
                         </div>
                     ) : transactions.length === 0 ? (
-                        <div className="px-6 py-8 text-center">
-                            <p className="text-slate-400 text-sm">No recent transfers</p>
+                        <div className="px-4.5 py-8 text-center">
+                            <p className="text-base-content/60 text-sm">No recent transfers</p>
                         </div>
                     ) : (
-                        <div className="p-4 space-y-3 max-h-96 overflow-y-auto">
+                        <div className="max-h-112 overflow-y-auto">
                             {transactions.map((tx) => (
                                 <HistoryItem
                                     key={tx.id}
@@ -104,11 +106,11 @@ export default function HistoryPanel({ config, onResume, onRetry }: HistoryPanel
 
                     {/* Footer with refresh button */}
                     {!isLoading && transactions.length > 0 && (
-                        <div className="px-6 py-3 border-t border-slate-700/50 flex justify-end">
+                        <div className="px-4.5 py-2.5 border-t border-base-content/15 flex justify-end">
                             <button
                                 type="button"
                                 onClick={refresh}
-                                className="text-xs text-slate-400 hover:text-white transition-colors"
+                                className="text-xs text-base-content/60 hover:text-base-content transition-colors"
                             >
                                 Refresh
                             </button>

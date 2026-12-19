@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ClientChain } from "@/components/modules/tomlTypes";
+import CopyButton from "@/components/ui/common/copyButton";
 import { useWallet } from "@/context/walletContext";
 import { getInstalledWallets, WALLET_INFO, WalletType } from "@/lib/wallets/walletUtility";
 
@@ -146,7 +147,7 @@ export default function WalletModal({
             />
 
             <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-                <div className="bg-base-300 p-6 rounded-lg shadow-xl w-[500px] max-h-[80vh] overflow-y-auto">
+                <div className="bg-base-300 p-6 rounded-lg shadow-xl w-lg max-h-[80vh] overflow-y-auto">
                     <div className="flex justify-between items-center mb-4">
                         <h3 className="text-xl font-bold">
                             {showChainSelection ? "Select Chains" : "Connect Wallet"}
@@ -427,16 +428,18 @@ export default function WalletModal({
                                                               : `Connect to ${selectedChains.size} chain${selectedChains.size !== 1 ? "s" : ""}`}
                                                     </p>
                                                 </div>
-                                                {isConnectedWithThisWallet && allRequiredConnected && (
-                                                    <div className="text-success inline-flex items-center">
-                                                        <Check className="mr-2 lg:mr-4" />
-                                                    </div>
-                                                )}
-                                                {isConnectedWithThisWallet && !allRequiredConnected && (
-                                                    <div className="text-warning inline-flex items-center">
-                                                        <Check className="mr-2 lg:mr-4" />
-                                                    </div>
-                                                )}
+                                                {isConnectedWithThisWallet &&
+                                                    allRequiredConnected && (
+                                                        <div className="text-success inline-flex items-center">
+                                                            <Check className="mr-2 lg:mr-4" />
+                                                        </div>
+                                                    )}
+                                                {isConnectedWithThisWallet &&
+                                                    !allRequiredConnected && (
+                                                        <div className="text-warning inline-flex items-center">
+                                                            <Check className="mr-2 lg:mr-4" />
+                                                        </div>
+                                                    )}
                                             </button>
                                         );
                                     })}
@@ -503,9 +506,13 @@ export default function WalletModal({
                                                                         )}
                                                                     </p>
                                                                     {address && (
-                                                                        <p className="text-xs text-base-content/70">
+                                                                        <p className="text-xs text-base-content/70 flex items-center gap-1">
                                                                             {address.slice(0, 10)}
                                                                             ...{address.slice(-6)}
+                                                                            <CopyButton
+                                                                                value={address}
+                                                                                label={`Copy ${chain?.name ?? chainId} address`}
+                                                                            />
                                                                         </p>
                                                                     )}
                                                                 </div>
