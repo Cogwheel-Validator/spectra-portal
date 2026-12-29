@@ -3,12 +3,10 @@
 package e2e
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"testing"
 
-	"connectrpc.com/connect"
 	v2beta "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v2beta"
 	"github.com/zeebo/assert"
 )
@@ -20,27 +18,24 @@ func TestBasicRoutes(t *testing.T) {
 	for _, tc := range PathfinderBasicCases {
 		name := fmt.Sprintf("%s->%s %s", tc.FromChainId, tc.ToChainId, tc.FromDenom)
 		t.Run(name, func(t *testing.T) {
-			ctx := context.Background()
-
-			discover, err := client.FindPath(ctx, connect.NewRequest(&v2beta.FindPathRequest{
+			discover := mustFindPath(t, client, &v2beta.FindPathRequest{
 				ChainFrom:      tc.FromChainId,
 				TokenFromDenom: tc.FromDenom,
 				AmountIn:       "10000000", // hard code this since it doesn't make sense to have different values
 				ChainTo:        tc.ToChainId,
 				TokenToDenom:   "", // make it auto-fill this and assert the response holds the expected one.
 				SmartRoute:     true,
-			}))
-			transfer := discover.Msg.GetDirect()
+			})
+			transfer := discover.GetDirect()
 			if transfer == nil {
-				t.Errorf("transfer is nil")
+				t.Fatalf("expected a direct route but got indirect=%v brokerSwap=%v (error: %s)",
+					discover.GetIndirect(), discover.GetBrokerSwap(), discover.GetErrorMessage())
 			}
-			requiredChains := discover.Msg.GetRequiredChains()
+			requiredChains := discover.GetRequiredChains()
 			expectedChains := []string{tc.FromChainId, tc.ToChainId}
 
-			assert.NoError(t, err)
-			assert.True(t, discover.Msg.GetSuccess())
-			assert.Equal(t, discover.Msg.GetResponseCode(), v2beta.ResponseCode_RESPONSE_CODE_MOCK_ADDRESSES)
-			assert.NotNil(t, transfer)
+			assert.True(t, discover.GetSuccess())
+			assert.Equal(t, discover.GetResponseCode(), v2beta.ResponseCode_RESPONSE_CODE_MOCK_ADDRESSES)
 			assert.Equal(t, tc.FromChainId, transfer.Transfer.FromChain)
 			assert.Equal(t, tc.ToChainId, transfer.Transfer.ToChain)
 			assert.Equal(t, 2, len(requiredChains))
@@ -49,23 +44,25 @@ func TestBasicRoutes(t *testing.T) {
 					t.Errorf("chain %s not in the expected chains", chain)
 				}
 			}
-			addresses := addressesFor(t, discover.Msg.GetRequiredChains())
+			addresses := addressesFor(t, discover.GetRequiredChains())
 
-			real, err := client.FindPath(ctx, connect.NewRequest(&v2beta.FindPathRequest{
+			real := mustFindPath(t, client, &v2beta.FindPathRequest{
 				ChainFrom:      tc.FromChainId,
 				TokenFromDenom: tc.FromDenom,
-				AmountIn:       "10000000", // hard code this since it doesn't make sense to have different values
+				AmountIn:       "10000000",
 				ChainTo:        tc.ToChainId,
-				TokenToDenom:   "", // make it auto-fill this and assert the response holds the expected one.
+				TokenToDenom:   "",
 				Addresses:      addresses,
 				SmartRoute:     true,
-			}))
-			assert.NoError(t, err)
-			assert.True(t, real.Msg.GetSuccess())
-			assert.Equal(t, real.Msg.GetResponseCode(), v2beta.ResponseCode_RESPONSE_CODE_OK)
-			assert.NotNil(t, transfer)
-			assert.Equal(t, tc.FromChainId, transfer.Transfer.FromChain)
-			assert.Equal(t, tc.ToChainId, transfer.Transfer.ToChain)
+			})
+			realTransfer := real.GetDirect()
+			if realTransfer == nil {
+				t.Fatalf("expected a direct route with real addresses (error: %s)", real.GetErrorMessage())
+			}
+			assert.True(t, real.GetSuccess())
+			assert.Equal(t, real.GetResponseCode(), v2beta.ResponseCode_RESPONSE_CODE_OK)
+			assert.Equal(t, tc.FromChainId, realTransfer.Transfer.FromChain)
+			assert.Equal(t, tc.ToChainId, realTransfer.Transfer.ToChain)
 		})
 	}
 }

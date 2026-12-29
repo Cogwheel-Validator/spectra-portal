@@ -3,11 +3,9 @@
 package e2e
 
 import (
-	"context"
 	"sort"
 	"testing"
 
-	"connectrpc.com/connect"
 	v2beta "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v2beta"
 	"github.com/zeebo/assert"
 )
@@ -20,34 +18,31 @@ func TestMultiHop(t *testing.T) {
 	for _, tc := range MultiHopCases {
 		name := tc.Name
 		t.Run(name, func(t *testing.T) {
-			ctx := context.Background()
-
-			discover, err := client.FindPath(ctx, connect.NewRequest(&v2beta.FindPathRequest{
+			discover := mustFindPath(t, client, &v2beta.FindPathRequest{
 				ChainFrom:      tc.ChainFrom,
 				TokenFromDenom: tc.TokenFromDenom,
 				AmountIn:       tc.AmountIn,
 				ChainTo:        tc.ChainTo,
 				TokenToDenom:   tc.TokenToDenom,
 				SmartRoute:     true,
-			}))
-			transfer := discover.Msg.GetIndirect()
+			})
+			transfer := discover.GetIndirect()
 			if transfer == nil {
 				t.Fatalf("transfer is nil; expected an indirect route but got direct=%v brokerSwap=%v",
-					discover.Msg.GetDirect(), discover.Msg.GetBrokerSwap())
+					discover.GetDirect(), discover.GetBrokerSwap())
 			}
-			requiredChains := discover.Msg.GetRequiredChains()
+			requiredChains := discover.GetRequiredChains()
 			expectedChains := getReqChains(transfer.Legs)
 			assert.Equal(t, requiredChains, expectedChains)
 
-			assert.NoError(t, err)
-			assert.True(t, discover.Msg.GetSuccess())
-			assert.Equal(t, discover.Msg.GetResponseCode(), v2beta.ResponseCode_RESPONSE_CODE_MOCK_ADDRESSES)
+			assert.True(t, discover.GetSuccess())
+			assert.Equal(t, discover.GetResponseCode(), v2beta.ResponseCode_RESPONSE_CODE_MOCK_ADDRESSES)
 			assert.NotNil(t, transfer)
 			assert.Equal(t, transfer.PfmMemo, "")
 
-			addresses := addressesFor(t, discover.Msg.GetRequiredChains())
+			addresses := addressesFor(t, discover.GetRequiredChains())
 
-			real, err := client.FindPath(ctx, connect.NewRequest(&v2beta.FindPathRequest{
+			real := mustFindPath(t, client, &v2beta.FindPathRequest{
 				ChainFrom:      tc.ChainFrom,
 				TokenFromDenom: tc.TokenFromDenom,
 				AmountIn:       tc.AmountIn,
@@ -55,17 +50,16 @@ func TestMultiHop(t *testing.T) {
 				TokenToDenom:   tc.TokenToDenom,
 				Addresses:      addresses,
 				SmartRoute:     true,
-			}))
+			})
 
-			indirect := real.Msg.GetIndirect()
+			indirect := real.GetIndirect()
 			if indirect == nil {
 				t.Fatalf("indirect is nil; expected an indirect route but got direct=%v brokerSwap=%v",
-					real.Msg.GetDirect(), real.Msg.GetBrokerSwap())
+					real.GetDirect(), real.GetBrokerSwap())
 			}
 
-			assert.NoError(t, err)
-			assert.True(t, real.Msg.GetSuccess())
-			assert.Equal(t, real.Msg.GetResponseCode(), v2beta.ResponseCode_RESPONSE_CODE_OK)
+			assert.True(t, real.GetSuccess())
+			assert.Equal(t, real.GetResponseCode(), v2beta.ResponseCode_RESPONSE_CODE_OK)
 			assert.NotNil(t, indirect)
 			assert.Equal(t, len(indirect.Legs), len(requiredChains)-1)
 			if indirect.SupportsPfm {
