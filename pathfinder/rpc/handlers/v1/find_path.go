@@ -10,7 +10,7 @@ import (
 	"context"
 	"fmt"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/Cogwheel-Validator/spectra-portal/pathfinder/models"
 	"github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/handlers/common"
 	v1 "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v1"
@@ -61,8 +61,8 @@ func (s *Server) findPathInternal(req *v1.FindPathRequest) (*v1.FindPathResponse
 
 	internalResp := s.Pathfinder.FindPath(internalReq)
 	if len(internalResp.MissingAddressChains) > 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("%s", internalResp.ErrorMessage))
+		return nil, connect.Errorf(connect.CodeInvalidArgument,
+			"%s", internalResp.ErrorMessage)
 	}
 	return convertToProtoResponse(&internalResp), nil
 }
@@ -78,15 +78,15 @@ func (s *Server) findPathInternal(req *v1.FindPathRequest) (*v1.FindPathResponse
 // - 200 OK with success=true: Route found
 func (s *Server) FindPath(
 	ctx context.Context,
-	req *connect.Request[v1.FindPathRequest],
-) (*connect.Response[v1.FindPathResponse], error) {
-	s.Logger.Info().Msgf("Request data for find path; %+v", req.Msg)
+	req *v1.FindPathRequest,
+) (*v1.FindPathResponse, error) {
+	s.Logger.Info().Msgf("Request data for find path; %+v", req)
 
-	protoResp, err := s.findPathInternal(req.Msg)
+	protoResp, err := s.findPathInternal(req)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(protoResp), nil
+	return protoResp, nil
 }
 
 // validateFindPathRequest validates the request parameters
@@ -95,46 +95,46 @@ func (s *Server) validateFindPathRequest(req *v1.FindPathRequest) error {
 	// Validate chain IDs exist and get chain info for prefix validation
 	sourceChain, err := s.Pathfinder.GetChainInfo(req.ChainFrom)
 	if err != nil {
-		return connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("unknown source chain: %s", req.ChainFrom))
+		return connect.Errorf(connect.CodeInvalidArgument,
+			"unknown source chain: %s", req.ChainFrom)
 	}
 	destChain, err := s.Pathfinder.GetChainInfo(req.ChainTo)
 	if err != nil {
-		return connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("unknown destination chain: %s", req.ChainTo))
+		return connect.Errorf(connect.CodeInvalidArgument,
+			"unknown destination chain: %s", req.ChainTo)
 	}
 
 	// Validate sender address format (must be valid bech32)
 	senderPrefix, err := common.ValidateBech32Address(req.SenderAddress)
 	if err != nil {
 		return connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("invalid sender address '%s': %w", req.SenderAddress, err))
+			fmt.Errorf("invalid sender address '%s': %w", req.SenderAddress, err).Error())
 	}
 
 	// Validate sender address prefix matches source chain
 	if sourceChain.Bech32Prefix != "" && senderPrefix != sourceChain.Bech32Prefix {
-		return connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("sender address prefix '%s' does not match source chain '%s' (expected prefix: %s)",
-				senderPrefix, req.ChainFrom, sourceChain.Bech32Prefix))
+		return connect.Errorf(connect.CodeInvalidArgument,
+			"sender address prefix '%s' does not match source chain '%s' (expected prefix: %s)",
+			senderPrefix, req.ChainFrom, sourceChain.Bech32Prefix)
 	}
 
 	// Validate receiver address format (must be valid bech32)
 	receiverPrefix, err := common.ValidateBech32Address(req.ReceiverAddress)
 	if err != nil {
 		return connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("invalid receiver address '%s': %w", req.ReceiverAddress, err))
+			fmt.Errorf("invalid receiver address '%s': %w", req.ReceiverAddress, err).Error())
 	}
 
 	// Validate receiver address prefix matches destination chain
 	if destChain.Bech32Prefix != "" && receiverPrefix != destChain.Bech32Prefix {
-		return connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("receiver address prefix '%s' does not match destination chain '%s' (expected prefix: %s)",
-				receiverPrefix, req.ChainTo, destChain.Bech32Prefix))
+		return connect.Errorf(connect.CodeInvalidArgument,
+			"receiver address prefix '%s' does not match destination chain '%s' (expected prefix: %s)",
+			receiverPrefix, req.ChainTo, destChain.Bech32Prefix)
 	}
 
 	// Validate amount is positive
 	if err := common.ValidateAmount(req.AmountIn); err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, err)
+		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	return nil

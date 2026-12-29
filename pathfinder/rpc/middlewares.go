@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/httprate"
@@ -140,24 +140,44 @@ func newCORSHandler(allowedOrigins []string) *cors.Cors {
 	})
 }
 
+// receiveHook wraps a connect.ServerStream and calls onReceive after every
+// successfully received request message.
+type receiveHook struct {
+	connect.ServerStream
+	onReceive func(msg any) error
+}
+
+func (h receiveHook) Receive(msg any) error {
+	if err := h.ServerStream.Receive(msg); err != nil {
+		return err
+	}
+	return h.onReceive(msg)
+}
+
 // loggingInterceptor logs gRPC/Connect requests with timing.
 // It emits two log lines per call:
-//   - "rpc received" at the moment the request arrives, with request details
+//   - "rpc received" when a request message arrives, with request details
 //   - "rpc complete" (or "rpc error") once the handler returns, with elapsed duration
-func loggingInterceptor() connect.UnaryInterceptorFunc {
-	return func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+func loggingInterceptor() connect.ServerInterceptor {
+	return func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 			start := time.Now()
+			info, _ := connect.CallInfoForServerContext(ctx)
+			var peer, protocol string
+			if info != nil {
+				peer, protocol = info.PeerAddr, info.Protocol
+			}
 
-			Logger.Info().
-				Str("procedure", req.Spec().Procedure).
-				Str("protocol", req.Peer().Protocol).
-				Str("peer", req.Peer().Addr).
-				Msgf("rpc received: %+v", req.Any())
+			stream = receiveHook{ServerStream: stream, onReceive: func(msg any) error {
+				Logger.Info().
+					Str("procedure", spec.Procedure).
+					Str("protocol", protocol).
+					Str("peer", peer).
+					Msgf("rpc received: %+v", msg)
+				return nil
+			}}
 
-			resp, err := next(ctx, req)
-
-			duration := time.Since(start)
+			err := next(ctx, spec, stream)
 
 			event := Logger.Info()
 			msg := "rpc complete"
@@ -165,15 +185,14 @@ func loggingInterceptor() connect.UnaryInterceptorFunc {
 				event = Logger.Error().Err(err)
 				msg = "rpc error"
 			}
-
 			event.
-				Str("procedure", req.Spec().Procedure).
-				Str("protocol", req.Peer().Protocol).
-				Str("peer", req.Peer().Addr).
-				Dur("duration", duration).
+				Str("procedure", spec.Procedure).
+				Str("protocol", protocol).
+				Str("peer", peer).
+				Dur("duration", time.Since(start)).
 				Msg(msg)
 
-			return resp, err
+			return err
 		}
 	}
 }
@@ -181,15 +200,14 @@ func loggingInterceptor() connect.UnaryInterceptorFunc {
 // noCacheInterceptor prevents caching of volatile responses like swap quotes.
 // While NO_SIDE_EFFECTS is semantically correct (queries don't modify state),
 // the results are time-sensitive and should not be cached by browsers/CDNs.
-func noCacheInterceptor() connect.UnaryInterceptorFunc {
-	return func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-			resp, err := next(ctx, req)
-			if err == nil && resp != nil {
-				// Prevent caching of volatile data like swap quotes and routes
-				resp.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+func noCacheInterceptor() connect.ServerInterceptor {
+	return func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			// Response headers are flushed on the first Send, so set them up front.
+			if info, ok := connect.CallInfoForServerContext(ctx); ok {
+				info.ResponseHeader().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 			}
-			return resp, err
+			return next(ctx, spec, stream)
 		}
 	}
 }
@@ -197,22 +215,49 @@ func noCacheInterceptor() connect.UnaryInterceptorFunc {
 // validationInterceptor validates incoming requests using protovalidate.
 // It checks all validation rules defined in the proto files (required fields,
 // string length, numeric ranges, etc.) and returns InvalidArgument if validation fails.
-func validationInterceptor(validator protovalidate.Validator) connect.UnaryInterceptorFunc {
-	return func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-			// Validate the request message if it implements the proto.Message interface
-			if msgAny := req.Any(); msgAny != nil {
-				if msg, ok := msgAny.(proto.Message); ok {
-					if err := validator.Validate(msg); err != nil {
-						Logger.Debug().
-							Str("procedure", req.Spec().Procedure).
-							Err(err).
-							Msg("Request validation failed")
-						return nil, connect.NewError(connect.CodeInvalidArgument, err)
-					}
+func validationInterceptor(validator protovalidate.Validator) connect.ServerInterceptor {
+	return func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			stream = receiveHook{ServerStream: stream, onReceive: func(msg any) error {
+				pm, ok := msg.(proto.Message)
+				if !ok {
+					return nil
 				}
-			}
-			return next(ctx, req)
+				if err := validator.Validate(pm); err != nil {
+					Logger.Debug().
+						Str("procedure", spec.Procedure).
+						Err(err).
+						Msg("Request validation failed")
+					return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+				}
+				return nil
+			}}
+			return next(ctx, spec, stream)
+		}
+	}
+}
+
+// recoverInterceptor converts panics in RPC handlers into CodeInternal errors.
+func recoverInterceptor() connect.ServerInterceptor {
+	return func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) (err error) {
+			defer func() {
+				p := recover()
+				if p == nil {
+					return
+				}
+				// Let net/http abort the response as the panic intends.
+				if p == http.ErrAbortHandler {
+					panic(p)
+				}
+				Logger.Error().
+					Interface("panic", p).
+					Str("procedure", spec.Procedure).
+					Msg("Panic in RPC handler")
+				// Generic message: don't expose internal panic details to clients.
+				err = connect.NewError(connect.CodeInternal, "internal server error")
+			}()
+			return next(ctx, spec, stream)
 		}
 	}
 }

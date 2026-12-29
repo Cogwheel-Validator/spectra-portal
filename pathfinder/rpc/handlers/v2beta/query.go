@@ -3,7 +3,7 @@ package v2betahandlers
 import (
 	"context"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/handlers/common"
 	v2beta "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v2beta"
 	v2betaconnect "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v2beta/v2betaconnect"
@@ -30,19 +30,19 @@ func NewQueryServer(deps common.Deps) *QueryServer {
 // Returns the token info plus all chains where this token is available.
 func (s *QueryServer) LookupDenom(
 	ctx context.Context,
-	req *connect.Request[v2beta.LookupDenomRequest],
-) (*connect.Response[v2beta.LookupDenomResponse], error) {
-	denomInfo, err := s.DenomResolver.ResolveDenom(req.Msg.ChainId, req.Msg.Denom)
+	req *v2beta.LookupDenomRequest,
+) (*v2beta.LookupDenomResponse, error) {
+	denomInfo, err := s.DenomResolver.ResolveDenom(req.ChainId, req.Denom)
 
 	s.Logger.Info().Msgf(
 		"Request data for lookup denom; %+v",
-		req.Msg,
+		req,
 	)
 	if err != nil {
 		//nolint:nilerr // unresolved denom is a valid "not found" response, not an error
-		return connect.NewResponse(&v2beta.LookupDenomResponse{
+		return &v2beta.LookupDenomResponse{
 			Found: false,
-		}), nil
+		}, nil
 	}
 
 	// Get where else this token is available
@@ -57,7 +57,7 @@ func (s *QueryServer) LookupDenom(
 		}
 	}
 
-	return connect.NewResponse(&v2beta.LookupDenomResponse{
+	return &v2beta.LookupDenomResponse{
 		Found:       true,
 		ChainDenom:  denomInfo.ChainDenom,
 		BaseDenom:   denomInfo.BaseDenom,
@@ -65,33 +65,33 @@ func (s *QueryServer) LookupDenom(
 		IsNative:    denomInfo.IsNative,
 		IbcPath:     denomInfo.IbcPath,
 		AvailableOn: protoAvailableOn,
-	}), nil
+	}, nil
 }
 
 // GetTokenDenoms returns all denoms for a token across supported chains.
 // Use this to discover what denom a token has on different chains.
 func (s *QueryServer) GetTokenDenoms(
 	ctx context.Context,
-	req *connect.Request[v2beta.GetTokenDenomsRequest],
-) (*connect.Response[v2beta.GetTokenDenomsResponse], error) {
+	req *v2beta.GetTokenDenomsRequest,
+) (*v2beta.GetTokenDenomsResponse, error) {
 
 	s.Logger.Info().Msgf(
 		"Request data for get token denoms; %+v",
-		req.Msg,
+		req,
 	)
 
 	denoms, found := s.DenomResolver.GetTokenDenomsAcrossChains(
-		req.Msg.BaseDenom,
-		req.Msg.OriginChain,
-		req.Msg.OnChainId, // Optional filter
+		req.BaseDenom,
+		req.OriginChain,
+		req.OnChainId, // Optional filter
 	)
 
 	if !found {
-		return connect.NewResponse(&v2beta.GetTokenDenomsResponse{
+		return &v2beta.GetTokenDenomsResponse{
 			Found:       false,
-			BaseDenom:   req.Msg.BaseDenom,
-			OriginChain: req.Msg.OriginChain,
-		}), nil
+			BaseDenom:   req.BaseDenom,
+			OriginChain: req.OriginChain,
+		}, nil
 	}
 
 	protoDenoms := make([]*v2beta.ChainDenom, len(denoms))
@@ -104,29 +104,29 @@ func (s *QueryServer) GetTokenDenoms(
 		}
 	}
 
-	return connect.NewResponse(&v2beta.GetTokenDenomsResponse{
+	return &v2beta.GetTokenDenomsResponse{
 		Found:       true,
-		BaseDenom:   req.Msg.BaseDenom,
-		OriginChain: req.Msg.OriginChain,
+		BaseDenom:   req.BaseDenom,
+		OriginChain: req.OriginChain,
 		Denoms:      protoDenoms,
-	}), nil
+	}, nil
 }
 
 // GetChainTokens returns all tokens available on a specific chain.
 // Includes both native tokens and IBC tokens with their denoms.
 func (s *QueryServer) GetChainTokens(
 	ctx context.Context,
-	req *connect.Request[v2beta.GetChainTokensRequest],
-) (*connect.Response[v2beta.GetChainTokensResponse], error) {
+	req *v2beta.GetChainTokensRequest,
+) (*v2beta.GetChainTokensResponse, error) {
 
 	s.Logger.Info().Msgf(
 		"Request data for get chain tokens; %+v",
-		req.Msg,
+		req,
 	)
 
-	tokens, err := s.DenomResolver.GetChainTokens(req.Msg.ChainId)
+	tokens, err := s.DenomResolver.GetChainTokens(req.ChainId)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, err)
+		return nil, connect.NewError(connect.CodeNotFound, err.Error()).WithCause(err)
 	}
 
 	nativeTokens := make([]*v2beta.TokenDetails, len(tokens.NativeTokens))
@@ -153,42 +153,42 @@ func (s *QueryServer) GetChainTokens(
 		}
 	}
 
-	return connect.NewResponse(&v2beta.GetChainTokensResponse{
+	return &v2beta.GetChainTokensResponse{
 		ChainId:      tokens.ChainID,
 		ChainName:    tokens.ChainName,
 		NativeTokens: nativeTokens,
 		IbcTokens:    ibcTokens,
-	}), nil
+	}, nil
 }
 
 // GetChainInfo returns the information about a specific chain.
 // Returns CodeNotFound if the chain is not supported.
 func (s *QueryServer) GetChainInfo(
 	ctx context.Context,
-	req *connect.Request[v2beta.GetChainInfoRequest],
-) (*connect.Response[v2beta.GetChainInfoResponse], error) {
+	req *v2beta.GetChainInfoRequest,
+) (*v2beta.GetChainInfoResponse, error) {
 
 	s.Logger.Info().Msgf(
 		"Request data for get chain info; %+v",
-		req.Msg,
+		req,
 	)
 
-	chain, err := s.Pathfinder.GetChainInfo(req.Msg.ChainId)
+	chain, err := s.Pathfinder.GetChainInfo(req.ChainId)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, err)
+		return nil, connect.NewError(connect.CodeNotFound, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&v2beta.GetChainInfoResponse{
-		ChainInfo: convertToProtoChainInfo(&chain, &req.Msg.ShowSymbols),
-	}), nil
+	return &v2beta.GetChainInfoResponse{
+		ChainInfo: convertToProtoChainInfo(&chain, &req.ShowSymbols),
+	}, nil
 }
 
 // ListSupportedChains returns the list of all supported chain ids
 func (s *QueryServer) ListSupportedChains(
 	ctx context.Context,
-	req *connect.Request[emptypb.Empty],
-) (*connect.Response[v2beta.ListSupportedChainsResponse], error) {
+	req *emptypb.Empty,
+) (*v2beta.ListSupportedChainsResponse, error) {
 	chains := s.Pathfinder.GetAllChains()
-	return connect.NewResponse(&v2beta.ListSupportedChainsResponse{
+	return &v2beta.ListSupportedChainsResponse{
 		ChainIds: chains,
-	}), nil
+	}, nil
 }
