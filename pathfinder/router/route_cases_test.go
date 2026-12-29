@@ -169,6 +169,108 @@ func TestPathfinder_BrokerAsSourceRoute(t *testing.T) {
 	assert.NotNil(t, brokerRoute.Execution.SmartContractData)
 }
 
+// Case 3 with unwinding: source is the broker chain and the swap output has to
+// travel through its origin chain to reach the destination
+// (osmosis swap -> noble -> juno). Regression: this used to return "impossible"
+// because only a direct broker -> destination channel was considered when the
+// source was the broker.
+func TestPathfinder_BrokerAsSourceMultiHopOutbound(t *testing.T) {
+	pathfinder, _ := setupTestPathfinder()
+
+	req := models.RouteRequest{
+		ChainFrom:      "osmosis-1",
+		ChainTo:        "juno-1",
+		TokenFromDenom: "uosmo",
+		TokenToDenom:   "ibc/EAC38D55372F38F1AFD68DF7FE9EF762DCF69F26520643CF3F9D292A738D8034",
+		AmountIn:       "1000000",
+		Addresses: map[string]string{
+			"osmosis-1": testAddr(t, "osmo"),
+			"juno-1":    testAddr(t, "juno"),
+		},
+		DeriveMissing: true,
+		SmartRoute:    boolPtr(true),
+		SlippageBps:   uint32Ptr(100),
+	}
+
+	response := pathfinder.FindPath(req)
+
+	assert.True(t, response.Success)
+	assert.Equal(t, response.RouteType, "broker_swap")
+	brokerRoute := response.BrokerSwap
+
+	assert.Equal(t, len(brokerRoute.InboundLegs), 0)
+	assert.Equal(t, brokerRoute.Swap.TokenIn.ChainDenom, "uosmo")
+	// The swap output on the broker is USDC's IBC denom on Osmosis
+	assert.Equal(t, brokerRoute.Swap.TokenOut.ChainDenom,
+		"ibc/498A0751C798A0D9A389AA3691123DADA57DAA4FE165D5C75894505B876BA6E4")
+
+	assert.Equal(t, len(brokerRoute.OutboundLegs), 2)
+	leg0 := brokerRoute.OutboundLegs[0]
+	assert.Equal(t, leg0.FromChain, "osmosis-1")
+	assert.Equal(t, leg0.ToChain, "noble-1")
+	assert.Equal(t, leg0.Channel, "channel-3")
+	assert.Equal(t, leg0.Token.ChainDenom,
+		"ibc/498A0751C798A0D9A389AA3691123DADA57DAA4FE165D5C75894505B876BA6E4")
+	assert.Equal(t, leg0.Amount, "980000")
+
+	leg1 := brokerRoute.OutboundLegs[1]
+	assert.Equal(t, leg1.FromChain, "noble-1")
+	assert.Equal(t, leg1.ToChain, "juno-1")
+	assert.Equal(t, leg1.Channel, "channel-1")
+	assert.Equal(t, leg1.Token.ChainDenom, "uusdc")
+	assert.True(t, leg1.Token.IsNative)
+	assert.Equal(t, leg1.Amount, "980000")
+
+	assert.True(t, brokerRoute.OutboundSupportsPFM)
+
+	// The intermediate chain needs an address too
+	assert.Equal(t, response.RequiredChains, []string{"juno-1", "noble-1", "osmosis-1"})
+
+	// Source is the broker: smart contract data, no IBC memo on the user's tx
+	assert.NotNil(t, brokerRoute.Execution)
+	assert.Nil(t, brokerRoute.Execution.Memo)
+	assert.NotNil(t, brokerRoute.Execution.SmartContractData)
+
+	// The contract's post-swap transfer targets Noble with an address on Noble,
+	// and carries the Noble -> Juno hop as a PFM forward memo.
+	info := brokerRoute.Execution.SmartContractData.Wasm.Msg.SwapAndAction.PostSwapAction.IBCTransfer.IBCInfo
+	assert.Equal(t, info.SourceChannel, "channel-3")
+	assert.Equal(t, info.Receiver, testAddr(t, "noble"))
+	assert.Equal(t, info.RecoverAddress, testAddr(t, "osmo"))
+
+	var forward struct {
+		Forward struct {
+			Channel  string          `json:"channel"`
+			Port     string          `json:"port"`
+			Receiver string          `json:"receiver"`
+			Next     json.RawMessage `json:"next"`
+		} `json:"forward"`
+	}
+	assert.NoError(t, json.Unmarshal([]byte(info.Memo), &forward))
+	assert.Equal(t, forward.Forward.Channel, "channel-1")
+	assert.Equal(t, forward.Forward.Port, "transfer")
+	assert.Equal(t, forward.Forward.Receiver, testAddr(t, "juno"))
+	assert.Equal(t, len(forward.Forward.Next), 0)
+}
+
+// A token whose origin IS the destination or the broker has no "unwind through
+// origin" path; with no direct channel carrying it the route stays impossible.
+func TestPathfinder_BrokerAsSourceNoOutboundIsImpossible(t *testing.T) {
+	pathfinder, _ := setupTestPathfinder()
+
+	response := pathfinder.FindPath(models.RouteRequest{
+		ChainFrom:      "osmosis-1",
+		ChainTo:        "juno-1",
+		TokenFromDenom: "uosmo",
+		TokenToDenom:   "ibc/DOES-NOT-EXIST-ON-JUNO",
+		AmountIn:       "1000000",
+		SmartRoute:     boolPtr(true),
+	})
+
+	assert.False(t, response.Success)
+	assert.Equal(t, response.RouteType, "impossible")
+}
+
 // Case 4 with unwinding: the swap output originates from a chain that is neither the
 // broker nor the destination, so the outbound path is broker -> origin -> destination.
 func TestPathfinder_FourChainOutboundRoute(t *testing.T) {

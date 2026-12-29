@@ -371,13 +371,25 @@ func (s *Pathfinder) buildSmartContractSwapAndForwardExecution(
 
 	minOutput := minOutputWithSlippage(req, swapResult)
 
-	// For single outbound hop, use simple swap+forward
-	// For multi-hop, we'd need PFM memo in the forward action
+	// Single outbound hop: the contract IBC-transfers straight to the destination.
+	// Multi-hop outbound (broker -> intermediate -> ... -> destination): the
+	// contract's transfer targets the first intermediate chain and carries a
+	// nested PFM forward memo for the remaining hops, exactly as the ibc-hooks
+	// memo does for routes that start on another chain (BuildSwapAndMultiHopMemo).
 	firstLeg := outboundLegs[0]
+	forwardReceiver := destAddr
 	var forwardMemo string
 	if len(outboundLegs) > 1 {
-		// Build PFM memo for remaining hops
-		forwardMemo = s.generatePFMMemo(outboundLegs[1:], destAddr)
+		outboundHops := s.buildOutboundHops(outboundLegs, destAddr, resolved)
+		// The first hop lands on the intermediate chain, so its receiver must be
+		// an address on that chain, not the destination address.
+		forwardReceiver = outboundHops[0].Receiver
+
+		var memoErr error
+		forwardMemo, memoErr = ibcmemo.BuildNestedForwardMemo(outboundHops[1:], destAddr).ToJSON()
+		if memoErr != nil {
+			return nil, fmt.Errorf("failed to build nested forward memo: %w", memoErr)
+		}
 	}
 
 	// Build smart contract data for swap + IBC forward
@@ -392,7 +404,7 @@ func (s *Pathfinder) buildSmartContractSwapAndForwardExecution(
 			ReceiverAddress:  destAddr,   // Used for forward action
 		},
 		SourceChannel:   firstLeg.Channel,
-		ForwardReceiver: destAddr,
+		ForwardReceiver: forwardReceiver,
 		ForwardMemo:     forwardMemo,
 	})
 	if err != nil {

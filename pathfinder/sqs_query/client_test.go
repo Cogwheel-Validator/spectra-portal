@@ -311,3 +311,45 @@ func TestGetRoute_FailoverToSecondEndpoint(t *testing.T) {
 	assert.True(t, succeeded)
 	assert.True(t, backupHits.Load() >= 1)
 }
+
+// Regression: the request context used to be cancelled as soon as the response
+// headers arrived, so any body that was not already fully buffered failed with
+// "context canceled". The server here flushes the headers and half of the body,
+// then pauses before sending the rest - the client must still read all of it.
+func TestGetRoute_BodyArrivesAfterHeaders(t *testing.T) {
+	var calls atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+
+		payload, err := json.Marshal(sampleQuoteResponse("1000000", r.URL.Query().Get("tokenOutDenom")))
+		assert.NoError(t, err)
+
+		flusher, ok := w.(http.Flusher)
+		assert.True(t, ok)
+
+		w.Header().Set("Content-Type", "application/json")
+		half := len(payload) / 2
+		_, err = w.Write(payload[:half])
+		assert.NoError(t, err)
+		flusher.Flush()
+
+		time.Sleep(50 * time.Millisecond)
+
+		_, err = w.Write(payload[half:])
+		assert.NoError(t, err)
+	}))
+	defer server.Close()
+
+	client := NewSqsQueryClientWithFailover([]string{server.URL}, fastFailoverConfig())
+	defer client.Close()
+
+	tokenIn := &TokenRequest{Denom: "ibc/ATOM", Amount: "1000000"}
+	tokenOutDenom := "uosmo"
+
+	response, err := client.GetRoute(tokenIn, nil, nil, &tokenOutDenom, true)
+	assert.NoError(t, err)
+	assert.Equal(t, response.AmountOut, "2500000")
+	// The first attempt must succeed - no retries burned on a cancelled body read.
+	assert.Equal(t, calls.Load(), int32(1))
+}

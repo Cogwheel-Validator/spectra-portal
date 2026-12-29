@@ -175,8 +175,13 @@ func (h *healthChecker) checkAndRestore() {
 
 // getWithContext issues a GET request bounded by the client's timeout, avoiding
 // the context-less http.Client.Get so a stalled or spoofed endpoint can't hang
-// past the configured deadline.
-func getWithContext(client *http.Client, url string) (*http.Response, error) {
+// past the configured deadline. It returns the status code and the full body.
+//
+// The body is read here, before the request context is released: cancelling the
+// context aborts any body read still in flight, so handing the response back to
+// the caller after cancel() fails with "context canceled" whenever the body has
+// not been fully buffered yet.
+func getWithContext(client *http.Client, url string) ([]byte, int, error) {
 	ctx := context.Background()
 	if client.Timeout > 0 {
 		var cancel context.CancelFunc
@@ -185,25 +190,31 @@ func getWithContext(client *http.Client, url string) (*http.Response, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return client.Do(req)
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	body, readErr := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if readErr != nil {
+		return nil, resp.StatusCode, readErr
+	}
+	return body, resp.StatusCode, nil
 }
 
 // isEndpointHealthy checks if an endpoint is responding
 func (c *Client) isEndpointHealthy(endpoint string) bool {
 	// Try a simple health check on the endpoint's swagger page
 	healthURL := fmt.Sprintf("%s/swagger/index.html", endpoint)
-	resp, err := getWithContext(c.httpClient, healthURL)
+	_, status, err := getWithContext(c.httpClient, healthURL)
 	if err != nil {
 		log.Debug().Err(err).Str("url", healthURL).Msg("Health check failed")
 		return false
 	}
-	defer func() {
-		_ = resp.Body.Close()
-	}()
-	log.Debug().Str("url", healthURL).Int("status", resp.StatusCode).Msg("Health check response")
-	return resp.StatusCode == http.StatusOK
+	log.Debug().Str("url", healthURL).Int("status", status).Msg("Health check response")
+	return status == http.StatusOK
 }
 
 // getCurrentURL returns the current active endpoint
@@ -328,17 +339,8 @@ func (c *Client) doRequestWithFailover(path string) ([]byte, error) {
 // Timing is measured around the GET + body read so it reflects total time-to-bytes.
 func (c *Client) doSingleRequest(fullURL string) ([]byte, int, time.Duration, error) {
 	start := time.Now()
-	resp, err := getWithContext(c.httpClient, fullURL)
-	if err != nil {
-		return nil, 0, time.Since(start), err
-	}
-	body, readErr := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	dur := time.Since(start)
-	if readErr != nil {
-		return nil, resp.StatusCode, dur, readErr
-	}
-	return body, resp.StatusCode, dur, nil
+	body, status, err := getWithContext(c.httpClient, fullURL)
+	return body, status, time.Since(start), err
 }
 
 /*

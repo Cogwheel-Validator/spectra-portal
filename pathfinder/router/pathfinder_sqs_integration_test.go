@@ -334,6 +334,105 @@ func TestIntegration_FourChainRoute(t *testing.T) {
 	assert.Equal(t, nested.Forward.Receiver, receiver)
 }
 
+// Source-is-broker 4-chain route: Osmosis (swap to USDC) -> Noble (unwind) -> Juno.
+// The user signs a contract call on Osmosis, so the outbound path lives in the
+// smart contract data. Its post-swap action must be identical to the one the
+// ibc-hooks memo carries when the same outbound path is reached from another
+// chain (TestIntegration_FourChainRoute) - same contract, same forwarding.
+func TestIntegration_BrokerAsSourceFourChainRoute(t *testing.T) {
+	pathfinder, mock := setupIntegrationPathfinder(t, chains)
+
+	usdcOnOsmosis := "ibc/498A0751C798A0D9A389AA3691123DADA57DAA4FE165D5C75894505B876BA6E4"
+	usdcOnJuno := "ibc/EAC38D55372F38F1AFD68DF7FE9EF762DCF69F26520643CF3F9D292A738D8034"
+	receiver := testAddr(t, "juno")
+
+	response := pathfinder.FindPath(models.RouteRequest{
+		ChainFrom:      "osmosis-1",
+		ChainTo:        "juno-1",
+		TokenFromDenom: "uosmo",
+		TokenToDenom:   usdcOnJuno,
+		AmountIn:       "1000000",
+		Addresses: map[string]string{
+			"osmosis-1": testAddr(t, "osmo"),
+			"juno-1":    receiver,
+		},
+		DeriveMissing: true,
+		SmartRoute:    boolPtr(true),
+		SlippageBps:   uint32Ptr(100),
+	})
+
+	assert.True(t, response.Success)
+	assert.Equal(t, response.RouteType, "broker_swap")
+	brokerRoute := response.BrokerSwap
+	assert.Equal(t, len(brokerRoute.InboundLegs), 0)
+	assert.Equal(t, len(brokerRoute.OutboundLegs), 2)
+
+	// Source is the broker: quote native OSMO into USDC as it exists on Osmosis
+	sqsReq := mock.lastRequest(t)
+	assert.Equal(t, sqsReq.TokenIn, "1000000uosmo")
+	assert.Equal(t, sqsReq.TokenOutDenom, usdcOnOsmosis)
+
+	execution := brokerRoute.Execution
+	assert.NotNil(t, execution)
+	assert.Nil(t, execution.Memo)
+	assert.NotNil(t, execution.SmartContractData)
+	assert.Equal(t, execution.SmartContractData.Wasm.Contract, integrationContract)
+
+	action := execution.SmartContractData.Wasm.Msg.SwapAndAction
+	assert.Equal(t, action.MinAsset.Native.Denom, usdcOnOsmosis)
+	ops := action.UserSwap.SwapExactAssetIn.Operations
+	assert.Equal(t, ops[0].DenomIn, "uosmo")
+	assert.Equal(t, ops[len(ops)-1].DenomOut, usdcOnOsmosis)
+
+	// First outbound hop: Osmosis -> Noble, received by the user's Noble address
+	info := action.PostSwapAction.IBCTransfer.IBCInfo
+	assert.Equal(t, info.SourceChannel, "channel-3")
+	assert.Equal(t, info.Receiver, testAddr(t, "noble"))
+	assert.Equal(t, info.RecoverAddress, testAddr(t, "osmo"))
+
+	// Second hop rides inside the ibc_info memo as a PFM forward: Noble -> Juno
+	var nested ibcmemo.ForwardMemo
+	assert.NoError(t, json.Unmarshal([]byte(info.Memo), &nested))
+	assert.Equal(t, nested.Forward.Channel, "channel-1")
+	assert.Equal(t, nested.Forward.Port, "transfer")
+	assert.Equal(t, nested.Forward.Receiver, receiver)
+	assert.Nil(t, nested.Forward.Next)
+
+	// Parity with the memo-driven route over the same outbound path
+	// (Cosmos Hub -> Osmosis -> Noble -> Juno).
+	viaHub := pathfinder.FindPath(models.RouteRequest{
+		ChainFrom:      "cosmoshub-4",
+		ChainTo:        "juno-1",
+		TokenFromDenom: "uatom",
+		TokenToDenom:   usdcOnJuno,
+		AmountIn:       "1000000",
+		Addresses: map[string]string{
+			"cosmoshub-4": testAddr(t, "cosmos"),
+			"juno-1":      receiver,
+		},
+		DeriveMissing: true,
+		SmartRoute:    boolPtr(true),
+		SlippageBps:   uint32Ptr(100),
+	})
+	assert.True(t, viaHub.Success)
+
+	var hubMemo ibcmemo.WasmMemo
+	assert.NoError(t, json.Unmarshal([]byte(*viaHub.BrokerSwap.Execution.Memo), &hubMemo))
+	hubInfo := hubMemo.Wasm.Msg.SwapAndAction.PostSwapAction.IBCTransfer.IBCInfo
+
+	assert.Equal(t, info.SourceChannel, hubInfo.SourceChannel)
+	assert.Equal(t, info.Receiver, hubInfo.Receiver)
+	assert.Equal(t, info.RecoverAddress, hubInfo.RecoverAddress)
+
+	var hubNested ibcmemo.ForwardMemo
+	assert.NoError(t, json.Unmarshal([]byte(hubInfo.Memo), &hubNested))
+	assert.Equal(t, nested.Forward.Channel, hubNested.Forward.Channel)
+	assert.Equal(t, nested.Forward.Port, hubNested.Forward.Port)
+	assert.Equal(t, nested.Forward.Receiver, hubNested.Forward.Receiver)
+	assert.Equal(t, nested.Forward.Retries, hubNested.Forward.Retries)
+	assert.Equal(t, nested.Forward.Timeout > 0, hubNested.Forward.Timeout > 0)
+}
+
 // Multi-hop inbound: Neutron -> Cosmos Hub -> Osmosis (swap) -> Juno.
 // The memo attached to the first transfer must describe the remaining path only
 // (hub -> broker), ending in the wasm swap that forwards to Juno.

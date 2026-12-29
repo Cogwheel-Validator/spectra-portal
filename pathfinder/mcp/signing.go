@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	v2beta "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v2beta"
 	"github.com/Cogwheel-Validator/spectra-portal/signer"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -65,17 +65,17 @@ func (t *tools) prepareTransfer(ctx context.Context, req *sdk.CallToolRequest, i
 		return nil, nil, err
 	}
 	// Check the route now so the agent gets routing errors immediately.
-	resp, err := t.findPath.FindPath(ctx, connect.NewRequest(&v2beta.FindPathRequest{
+	resp, err := t.findPath.FindPath(ctx, &v2beta.FindPathRequest{
 		ChainFrom: in.ChainFrom, TokenFromDenom: in.TokenFrom, AmountIn: in.AmountIn,
 		ChainTo: in.ChainTo, TokenToDenom: in.TokenTo, SmartRoute: in.Mode != "manual", SlippageBps: in.SlippageBps,
-	}))
+	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %s", connect.CodeOf(err).String(), errMessage(err))
 	}
-	if !resp.Msg.Success {
-		return nil, nil, fmt.Errorf("no route: %s", resp.Msg.ErrorMessage)
+	if !resp.Success {
+		return nil, nil, fmt.Errorf("no route: %s", resp.ErrorMessage)
 	}
-	preview, err := protoJSON(resp.Msg)
+	preview, err := protoJSON(resp)
 	if err != nil {
 		return nil, nil, err
 	}
