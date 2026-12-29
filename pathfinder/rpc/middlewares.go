@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -247,7 +248,7 @@ func recoverInterceptor() connect.ServerInterceptor {
 					return
 				}
 				// Let net/http abort the response as the panic intends.
-				if p == http.ErrAbortHandler {
+				if errors.Is(err, http.ErrAbortHandler) {
 					panic(p)
 				}
 				Logger.Error().

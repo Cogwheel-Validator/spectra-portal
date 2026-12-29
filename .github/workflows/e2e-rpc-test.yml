@@ -7,113 +7,113 @@ name: E2E RPC Test
 # The weekly run catches what no commit causes: a token losing its market or
 # liquidity on the broker.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "pathfinder/**"
-      - "config_manager/**"
-      - "signer/**"
-      - "generated_configs/pathfinder_config.toml"
-      - "e2e/**"
-      - "go.mod"
-      - "go.sum"
-      - ".github/workflows/e2e-rpc-test.yml"
-      - ".github/workflows/e2e_rpc_cfg.toml"
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "pathfinder/**"
-      - "config_manager/**"
-      - "signer/**"
-      - "generated_configs/pathfinder_config.toml"
-      - "e2e/**"
-      - "go.mod"
-      - "go.sum"
-      - ".github/workflows/e2e-rpc-test.yml"
-      - ".github/workflows/e2e_rpc_cfg.toml"
-  schedule:
-    - cron: "0 5 * * 1" # Mondays 05:00 UTC
-  workflow_dispatch: {}
+    push:
+        branches:
+            - main
+        paths:
+            - "pathfinder/**"
+            - "config_manager/**"
+            - "signer/**"
+            - "generated_configs/pathfinder_config.toml"
+            - "e2e/**"
+            - "go.mod"
+            - "go.sum"
+            - ".github/workflows/e2e-rpc-test.yml"
+            - ".github/workflows/e2e_rpc_cfg.toml"
+    pull_request:
+        branches:
+            - main
+        paths:
+            - "pathfinder/**"
+            - "config_manager/**"
+            - "signer/**"
+            - "generated_configs/pathfinder_config.toml"
+            - "e2e/**"
+            - "go.mod"
+            - "go.sum"
+            - ".github/workflows/e2e-rpc-test.yml"
+            - ".github/workflows/e2e_rpc_cfg.toml"
+    schedule:
+        - cron: "0 5 * * 1" # Mondays 05:00 UTC
+    workflow_dispatch: {}
 
 # A newer push to the same branch makes the running suite pointless.
 concurrency:
-  group: e2e-rpc-${{ github.ref }}
-  cancel-in-progress: true
+    group: e2e-rpc-${{ github.ref }}
+    cancel-in-progress: true
 
 jobs:
-  pathfinder-e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.inputs.branch }}
+    pathfinder-e2e:
+        runs-on: ubuntu-latest
+        timeout-minutes: 75
+        permissions:
+            contents: read
+            pull-requests: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  ref: ${{ github.event.inputs.branch }}
 
-      - name: Install deps
-        run: sudo apt-get update && sudo apt-get install make -y
+            - name: Install deps
+              run: sudo apt-get update && sudo apt-get install make -y
 
-      - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
-        with:
-          go-version: "1.26"
-          cache: true
+            - name: Setup Go
+              uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+              with:
+                  go-version: "1.26"
+                  cache: true
 
-      - name: Build Pathfinder
-        run: make build-pathfinder
+            - name: Build Pathfinder
+              run: make build-pathfinder
 
-      - name: Start Pathfinder
-        run: |
-          ./build/pathfinder-rpc -config-rpc .github/workflows/e2e_rpc_cfg.toml &
-          echo $! > pathfinder.pid
+            - name: Start Pathfinder
+              run: |
+                  ./build/pathfinder-rpc -config-rpc .github/workflows/e2e_rpc_cfg.toml &
+                  echo $! > pathfinder.pid
 
-      - name: Wait for Pathfinder
-        run: |
-          for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:8080/server/health >/dev/null 2>&1; then
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "pathfinder did not become ready in time" >&2
-          exit 1
+            - name: Wait for Pathfinder
+              run: |
+                  for i in $(seq 1 30); do
+                    if curl -sf http://127.0.0.1:8080/server/health >/dev/null 2>&1; then
+                      exit 0
+                    fi
+                    sleep 1
+                  done
+                  echo "pathfinder did not become ready in time" >&2
+                  exit 1
 
-      # E2E_REQUEST_DELAY paces every request that reaches public SQS.
-      # -v is needed for the refusal lines the summary step picks up.
-      - name: Run E2E tests
-        run: |
-          set -o pipefail
-          E2E_PATHFINDER_URL=http://127.0.0.1:8080 E2E_REQUEST_DELAY=1s \
-            go test -tags=e2e ./pathfinder/e2e/... -timeout 60m -v 2>&1 | tee e2e.log
+            # E2E_REQUEST_DELAY paces every request that reaches public SQS.
+            # -v is needed for the refusal lines the summary step picks up.
+            - name: Run E2E tests
+              run: |
+                  set -o pipefail
+                  E2E_PATHFINDER_URL=http://127.0.0.1:8080 E2E_REQUEST_DELAY=1s \
+                    go test -tags=e2e ./pathfinder/e2e/... -timeout 60m -v 2>&1 | tee e2e.log
 
-      # Swaps the broker would not quote are skipped, not failed, so surface
-      # them here - this is where a liquidity problem shows up.
-      - name: Summarise broker refusals
-        if: always()
-        shell: bash
-        run: |
-          {
-            echo "### Swaps the broker would not quote"
-            echo
-            if [ ! -f e2e.log ]; then
-              echo "The e2e tests did not run."
-            else
-              refusals=$(grep -hE "broker has no quote for|were skipped because the broker|refused every swap|on some routes but refused" e2e.log \
-                | sed -E 's/^ *[A-Za-z_]+\.go:[0-9]+: /- /' || true)
-              echo "${refusals:-None: every swap that was requested got a quote.}"
-              echo
-              passed=$(grep -cE -- '--- PASS: TestAllTrades/[^/]+/[^/]+/' e2e.log || true)
-              skipped=$(grep -cE -- '--- SKIP: TestAllTrades/' e2e.log || true)
-              failed=$(grep -cE -- '--- FAIL: TestAllTrades/[^/]+/[^/]+/' e2e.log || true)
-              echo "All-trades matrix: ${passed} passed, ${skipped} skipped, ${failed} failed."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+            # Swaps the broker would not quote are skipped, not failed, so surface
+            # them here - this is where a liquidity problem shows up.
+            - name: Summarise broker refusals
+              if: always()
+              shell: bash
+              run: |
+                  {
+                    echo "### Swaps the broker would not quote"
+                    echo
+                    if [ ! -f e2e.log ]; then
+                      echo "The e2e tests did not run."
+                    else
+                      refusals=$(grep -hE "broker has no quote for|were skipped because the broker|refused every swap|on some routes but refused" e2e.log \
+                        | sed -E 's/^ *[A-Za-z_]+\.go:[0-9]+: /- /' || true)
+                      echo "${refusals:-None: every swap that was requested got a quote.}"
+                      echo
+                      passed=$(grep -cE -- '--- PASS: TestAllTrades/[^/]+/[^/]+/' e2e.log || true)
+                      skipped=$(grep -cE -- '--- SKIP: TestAllTrades/' e2e.log || true)
+                      failed=$(grep -cE -- '--- FAIL: TestAllTrades/[^/]+/[^/]+/' e2e.log || true)
+                      echo "All-trades matrix: ${passed} passed, ${skipped} skipped, ${failed} failed."
+                    fi
+                  } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Stop Pathfinder
-        if: always()
-        run: kill "$(cat pathfinder.pid)" 2>/dev/null || true
+            - name: Stop Pathfinder
+              if: always()
+              run: kill "$(cat pathfinder.pid)" 2>/dev/null || true
