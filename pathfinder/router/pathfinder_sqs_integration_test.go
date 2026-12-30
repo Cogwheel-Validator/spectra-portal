@@ -366,6 +366,8 @@ func TestIntegration_BrokerAsSourceFourChainRoute(t *testing.T) {
 	brokerRoute := response.BrokerSwap
 	assert.Equal(t, len(brokerRoute.InboundLegs), 0)
 	assert.Equal(t, len(brokerRoute.OutboundLegs), 2)
+	// The path must name the intermediate chain: clients track each hop along it.
+	assert.DeepEqual(t, brokerRoute.Path, []string{"osmosis-1", "noble-1", "juno-1"})
 
 	// Source is the broker: quote native OSMO into USDC as it exists on Osmosis
 	sqsReq := mock.lastRequest(t)
@@ -415,6 +417,7 @@ func TestIntegration_BrokerAsSourceFourChainRoute(t *testing.T) {
 		SlippageBps:   uint32Ptr(100),
 	})
 	assert.True(t, viaHub.Success)
+	assert.DeepEqual(t, viaHub.BrokerSwap.Path, []string{"cosmoshub-4", "osmosis-1", "noble-1", "juno-1"})
 
 	var hubMemo ibcmemo.WasmMemo
 	assert.NoError(t, json.Unmarshal([]byte(*viaHub.BrokerSwap.Execution.Memo), &hubMemo))

@@ -99,7 +99,7 @@ func (s *Pathfinder) buildBrokerRoute(
 
 	_, brokerExists := s.chainsMap[hopInfo.BrokerChainId]
 
-	path := s.buildBrokerPath(req, hopInfo)
+	path := buildBrokerPath(hopInfo)
 	inboundLegs, tokenInOnBroker := s.buildBrokerInboundLegs(req, hopInfo)
 
 	// Token out on broker (after swap)
@@ -170,25 +170,19 @@ func normalizeSlippage(req *models.RouteRequest) error {
 	return nil
 }
 
-// buildBrokerPath assembles the ordered chain path for the route based on whether
-// the source/destination is the broker and whether there are multi-hop inbound routes.
-func (s *Pathfinder) buildBrokerPath(req models.RouteRequest, hopInfo *routeindex.MultiHopInfo) []string {
-	switch {
-	case hopInfo.SourceIsBroker && hopInfo.SwapOnly:
-		// Same-chain swap
-		return []string{hopInfo.BrokerChainId}
-	case hopInfo.SourceIsBroker:
-		// Source is broker, has outbound
-		return []string{hopInfo.BrokerChainId, req.ChainTo}
-	case hopInfo.SwapOnly:
-		// Dest is broker, has inbound (possibly multi-hop)
-		path := append([]string{}, hopInfo.InboundPath...)
-		return append(path, hopInfo.BrokerChainId)
-	default:
-		// Full route (possibly with multi-hop inbound)
-		path := append([]string{}, hopInfo.InboundPath...)
-		return append(path, hopInfo.BrokerChainId, req.ChainTo)
+// buildBrokerPath assembles every chain the route visits, in order: the inbound
+// chains (none when the source is the broker), the broker, then the chain each
+// outbound route lands on (none when the destination is the broker). Clients
+// follow the transfer hop by hop along this path, so intermediate chains must
+// not be left out.
+func buildBrokerPath(hopInfo *routeindex.MultiHopInfo) []string {
+	path := make([]string, 0, len(hopInfo.InboundPath)+1+len(hopInfo.OutboundRoutes))
+	path = append(path, hopInfo.InboundPath...)
+	path = append(path, hopInfo.BrokerChainId)
+	for _, route := range hopInfo.OutboundRoutes {
+		path = append(path, route.ToChainId)
 	}
+	return path
 }
 
 // buildBrokerInboundLegs builds the inbound IBC legs and the mapping of the inbound
