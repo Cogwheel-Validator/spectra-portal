@@ -20,7 +20,7 @@ allowed_origins = [
     "http://127.0.0.1:3000",
     "http://127.0.0.1:8080",
     "http://localhost:8080",
-    "https://your-frontend.example.com"
+    "https://your-frontend.example.com",
 ]
 
 # Enable gRPC reflection (useful for development tools like grpcurl)
@@ -74,7 +74,7 @@ sqs_urls = [
 # Service identification
 service_name = "spectra-portal"
 service_version = "1.0.0"
-environment = "development"  # PROD, DEV, TEST, LOCAL
+environment = "development"     # PROD, DEV, TEST, LOCAL
 
 # Tracing configuration
 enable_tracing = false
@@ -83,7 +83,7 @@ otlp_traces_url = "http://localhost:4317"
 
 # Metrics configuration
 enable_metrics = false
-use_prometheus = true        # Expose /metrics endpoint for Prometheus
+use_prometheus = true                      # Expose /metrics endpoint for Prometheus
 use_otlp_metrics = false
 otlp_metrics_url = "http://localhost:4317"
 

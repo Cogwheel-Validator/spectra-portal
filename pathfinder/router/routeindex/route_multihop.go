@@ -202,13 +202,6 @@ func (ri *RouteIndex) findBrokerAsSourceRoute(req models.RouteRequest, brokerId,
 		return nil
 	}
 
-	// Can broker reach destination?
-	outboundRoute := ri.brokerRoutes[brokerId][req.ChainTo]
-	if outboundRoute == nil {
-		pathfinderLog.Debug().Str("brokerId", brokerId).Str("chainTo", req.ChainTo).Msg("No outbound route from broker")
-		return nil
-	}
-
 	// Is output token available on destination?
 	tokenOut := ri.denomToTokenInfo[req.ChainTo][req.TokenToDenom]
 	if tokenOut == nil {
@@ -216,37 +209,33 @@ func (ri *RouteIndex) findBrokerAsSourceRoute(req models.RouteRequest, brokerId,
 		return nil
 	}
 
-	// Check if there's a token in the outbound route that will become the desired token on destination
-	var matchingToken *TokenInfo
-	for _, tokenInfo := range outboundRoute.AllowedTokens {
-		if tokenInfo.IbcDenom == req.TokenToDenom {
-			matchingToken = &tokenInfo
-			break
-		}
-	}
-
-	if matchingToken == nil {
-		pathfinderLog.Debug().Str("tokenToDenom", req.TokenToDenom).Msg("No matching token in outbound route AllowedTokens")
+	// Find how the swap output leaves the broker: directly, or unwound through
+	// the token's origin chain when no direct channel carries it.
+	outbound := ri.findBrokerOutbound(req, brokerId, brokerChainId, tokenOut)
+	if outbound == nil {
+		pathfinderLog.Debug().Str("tokenToDenom", req.TokenToDenom).Msg("No outbound route from broker for the requested token")
 		return nil
 	}
 
 	pathfinderLog.Debug().
 		Str("tokenIn", tokenIn.ChainDenom).
-		Str("tokenOutOnBroker", matchingToken.ChainDenom).
+		Str("tokenOutOnBroker", outbound.TokenOnBroker.ChainDenom).
 		Str("tokenOutOnDest", tokenOut.ChainDenom).
+		Int("outboundHops", len(outbound.Routes)).
 		Msg("Broker-as-source route validated")
 
 	return &MultiHopInfo{
-		BrokerChain:      brokerId,
-		BrokerChainId:    brokerChainId,
-		InboundRoutes:    nil, // No inbound route needed (source is broker)
-		InboundPath:      nil,
-		OutboundRoutes:   []*BasicRoute{outboundRoute},
-		TokenIn:          tokenIn,
-		TokenOut:         tokenOut,
-		TokenOutOnBroker: matchingToken,
-		SwapOnly:         false,
-		SourceIsBroker:   true,
+		BrokerChain:        brokerId,
+		BrokerChainId:      brokerChainId,
+		InboundRoutes:      nil, // No inbound route needed (source is broker)
+		InboundPath:        nil,
+		OutboundRoutes:     outbound.Routes,
+		TokenIn:            tokenIn,
+		TokenOut:           tokenOut,
+		TokenOutOnBroker:   outbound.TokenOnBroker,
+		IntermediateTokens: outbound.IntermediateTokens,
+		SwapOnly:           false,
+		SourceIsBroker:     true,
 	}
 }
 
@@ -294,114 +283,131 @@ func (ri *RouteIndex) findFullBrokerRoute(req models.RouteRequest, brokerId, bro
 		return nil
 	}
 
-	// Find the token on broker that will become tokenOut
-	// First, check if there's a direct route from broker to destination
-	directOutbound := ri.brokerRoutes[brokerId][req.ChainTo]
-	if directOutbound != nil {
-		// Check if the desired token can be sent directly
+	// Find how the swap output leaves the broker: directly, or unwound through
+	// the token's origin chain when no direct channel carries it.
+	outbound := ri.findBrokerOutbound(req, brokerId, brokerChainId, tokenOut)
+	if outbound == nil {
+		pathfinderLog.Debug().Str("tokenToDenom", req.TokenToDenom).Msg("No valid broker route found")
+		return nil
+	}
+
+	pathfinderLog.Debug().
+		Str("tokenIn", tokenIn.ChainDenom).
+		Str("tokenOutOnBroker", outbound.TokenOnBroker.ChainDenom).
+		Str("tokenOutOnDest", tokenOut.ChainDenom).
+		Int("inboundHops", len(inboundRoutes)).
+		Int("outboundHops", len(outbound.Routes)).
+		Msg("Full broker route validated")
+
+	return &MultiHopInfo{
+		BrokerChain:               brokerId,
+		BrokerChainId:             brokerChainId,
+		InboundRoutes:             inboundRoutes,
+		InboundPath:               inboundPath,
+		InboundIntermediateTokens: inboundIntermediateTokens,
+		OutboundRoutes:            outbound.Routes,
+		TokenIn:                   tokenIn,
+		TokenOut:                  tokenOut,
+		TokenOutOnBroker:          outbound.TokenOnBroker,
+		IntermediateTokens:        outbound.IntermediateTokens,
+		SwapOnly:                  false,
+	}
+}
+
+// brokerOutbound describes how a swap output travels from the broker chain to
+// the destination chain.
+type brokerOutbound struct {
+	// Routes are the outbound IBC routes in order: one for a direct
+	// broker -> destination transfer, two for broker -> origin -> destination.
+	Routes []*BasicRoute
+	// TokenOnBroker is the token on the broker chain that becomes the requested
+	// token on the destination once it has travelled Routes.
+	TokenOnBroker *TokenInfo
+	// IntermediateTokens holds the token on each intermediate outbound chain
+	// (empty for a direct transfer).
+	IntermediateTokens []*TokenInfo
+}
+
+// findBrokerOutbound finds the outbound path from the broker to the destination
+// for the requested output token. It is shared by every route shape that has an
+// outbound leg (source-is-broker and full broker routes) so they cover the same
+// set of destinations.
+//
+// It tries, in order:
+//  1. A direct broker -> destination channel carrying the token.
+//  2. Unwinding through the token's origin chain: broker -> origin -> destination.
+//     This is needed when the token's origin is neither the broker nor the
+//     destination, e.g. USDC from Noble: broker=osmosis, origin=noble, dest=juno.
+func (ri *RouteIndex) findBrokerOutbound(req models.RouteRequest, brokerId, brokerChainId string, tokenOut *TokenInfo) *brokerOutbound {
+	// 1. Direct route from broker to destination
+	if directOutbound := ri.brokerRoutes[brokerId][req.ChainTo]; directOutbound != nil {
 		for _, tokenInfo := range directOutbound.AllowedTokens {
 			if tokenInfo.IbcDenom == req.TokenToDenom {
-				pathfinderLog.Debug().
-					Str("tokenIn", tokenIn.ChainDenom).
-					Str("tokenOutOnBroker", tokenInfo.ChainDenom).
-					Str("tokenOutOnDest", tokenOut.ChainDenom).
-					Int("inboundHops", len(inboundRoutes)).
-					Msg("Full broker route validated (direct outbound)")
-
-				return &MultiHopInfo{
-					BrokerChain:               brokerId,
-					BrokerChainId:             brokerChainId,
-					InboundRoutes:             inboundRoutes,
-					InboundPath:               inboundPath,
-					InboundIntermediateTokens: inboundIntermediateTokens,
-					OutboundRoutes:            []*BasicRoute{directOutbound},
-					TokenIn:                   tokenIn,
-					TokenOut:                  tokenOut,
-					TokenOutOnBroker:          &tokenInfo,
-					SwapOnly:                  false,
+				return &brokerOutbound{
+					Routes:        []*BasicRoute{directOutbound},
+					TokenOnBroker: &tokenInfo,
 				}
 			}
 		}
 	}
 
-	// No direct route works - check if we need 4-chain outbound route
-	// This happens when the token's origin is different from both broker and destination
-	// e.g., USDC from Noble: broker=osmosis, origin=noble, dest=juno
-	// Route: source -> broker -> noble (unwind) -> juno (forward)
+	// 2. Unwind through the token's origin chain
 	originChain := tokenOut.OriginChain
-	if originChain != brokerChainId && originChain != req.ChainTo {
-		pathfinderLog.Debug().
-			Str("originChain", originChain).
-			Str("brokerChain", brokerChainId).
-			Str("destChain", req.ChainTo).
-			Msg("Checking 4-chain outbound route through origin")
-
-		// Check if broker can reach the origin chain
-		brokerToOrigin := ri.brokerRoutes[brokerId][originChain]
-		if brokerToOrigin == nil {
-			pathfinderLog.Debug().Msg("No route from broker to token origin chain")
-			return nil
-		}
-
-		// Check if the token can be sent from broker to origin (should unwind to native)
-		var tokenOnBroker *TokenInfo
-		for _, tokenInfo := range brokerToOrigin.AllowedTokens {
-			// The token should unwind to native on origin chain
-			if tokenInfo.BaseDenom == tokenOut.BaseDenom && tokenInfo.OriginChain == originChain {
-				tokenOnBroker = &tokenInfo
-				break
-			}
-		}
-		if tokenOnBroker == nil {
-			pathfinderLog.Debug().Msg("Token cannot be sent from broker to origin")
-			return nil
-		}
-
-		// Check if origin chain can reach destination
-		originToDest := ri.findRouteFromChain(originChain, req.ChainTo)
-		if originToDest == nil {
-			pathfinderLog.Debug().Msg("No route from origin to destination")
-			return nil
-		}
-
-		// Check if token can be forwarded from origin to destination
-		var tokenOnOrigin *TokenInfo
-		for _, tokenInfo := range originToDest.AllowedTokens {
-			if tokenInfo.IbcDenom == req.TokenToDenom {
-				tokenOnOrigin = &tokenInfo
-				break
-			}
-		}
-		if tokenOnOrigin == nil {
-			pathfinderLog.Debug().Msg("Token cannot be forwarded from origin to destination")
-			return nil
-		}
-
-		pathfinderLog.Debug().
-			Str("tokenIn", tokenIn.ChainDenom).
-			Str("tokenOutOnBroker", tokenOnBroker.ChainDenom).
-			Str("tokenOnOrigin", tokenOnOrigin.ChainDenom).
-			Str("tokenOutOnDest", tokenOut.ChainDenom).
-			Int("inboundHops", len(inboundRoutes)).
-			Msg("Multi-chain broker route validated")
-
-		return &MultiHopInfo{
-			BrokerChain:               brokerId,
-			BrokerChainId:             brokerChainId,
-			InboundRoutes:             inboundRoutes,
-			InboundPath:               inboundPath,
-			InboundIntermediateTokens: inboundIntermediateTokens,
-			OutboundRoutes:            []*BasicRoute{brokerToOrigin, originToDest},
-			TokenIn:                   tokenIn,
-			TokenOut:                  tokenOut,
-			TokenOutOnBroker:          tokenOnBroker,
-			IntermediateTokens:        []*TokenInfo{tokenOnOrigin},
-			SwapOnly:                  false,
-		}
+	if originChain == brokerChainId || originChain == req.ChainTo {
+		return nil
 	}
 
-	pathfinderLog.Debug().Str("tokenToDenom", req.TokenToDenom).Msg("No valid broker route found")
-	return nil
+	pathfinderLog.Debug().
+		Str("originChain", originChain).
+		Str("brokerChain", brokerChainId).
+		Str("destChain", req.ChainTo).
+		Msg("Checking outbound route through token origin")
+
+	// Check if broker can reach the origin chain
+	brokerToOrigin := ri.brokerRoutes[brokerId][originChain]
+	if brokerToOrigin == nil {
+		pathfinderLog.Debug().Msg("No route from broker to token origin chain")
+		return nil
+	}
+
+	// Check if the token can be sent from broker to origin (should unwind to native)
+	var tokenOnBroker *TokenInfo
+	for _, tokenInfo := range brokerToOrigin.AllowedTokens {
+		if tokenInfo.BaseDenom == tokenOut.BaseDenom && tokenInfo.OriginChain == originChain {
+			tokenOnBroker = &tokenInfo
+			break
+		}
+	}
+	if tokenOnBroker == nil {
+		pathfinderLog.Debug().Msg("Token cannot be sent from broker to origin")
+		return nil
+	}
+
+	// Check if origin chain can reach destination
+	originToDest := ri.findRouteFromChain(originChain, req.ChainTo)
+	if originToDest == nil {
+		pathfinderLog.Debug().Msg("No route from origin to destination")
+		return nil
+	}
+
+	// Check if token can be forwarded from origin to destination
+	var tokenOnOrigin *TokenInfo
+	for _, tokenInfo := range originToDest.AllowedTokens {
+		if tokenInfo.IbcDenom == req.TokenToDenom {
+			tokenOnOrigin = &tokenInfo
+			break
+		}
+	}
+	if tokenOnOrigin == nil {
+		pathfinderLog.Debug().Msg("Token cannot be forwarded from origin to destination")
+		return nil
+	}
+
+	return &brokerOutbound{
+		Routes:             []*BasicRoute{brokerToOrigin, originToDest},
+		TokenOnBroker:      tokenOnBroker,
+		IntermediateTokens: []*TokenInfo{tokenOnOrigin},
+	}
 }
 
 // findMultiHopInboundRoute tries to find a 2-hop path from source to broker: source -> intermediate -> broker

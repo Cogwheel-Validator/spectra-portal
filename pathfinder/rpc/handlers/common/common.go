@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/Cogwheel-Validator/spectra-portal/pathfinder/router"
 	"github.com/Cogwheel-Validator/spectra-portal/pathfinder/router/denomresolver"
 	"github.com/btcsuite/btcutil/bech32"
@@ -29,7 +29,8 @@ func (d Deps) ResolveDenoms(chainFrom, tokenFrom, chainTo, tokenTo string) (stri
 	if err != nil {
 		return "", "", connect.NewError(connect.CodeInvalidArgument,
 			fmt.Errorf("could not resolve source token '%s' on chain '%s': %w",
-				tokenFrom, chainFrom, err))
+				tokenFrom, chainFrom, err).Error(),
+		)
 	}
 
 	var resolvedToDenom string
@@ -37,14 +38,15 @@ func (d Deps) ResolveDenoms(chainFrom, tokenFrom, chainTo, tokenTo string) (stri
 		resolvedToDenom, err = d.DenomResolver.InferTokenToDenom(chainFrom, resolvedFromDenom, chainTo)
 		if err != nil {
 			return "", "", connect.NewError(connect.CodeInvalidArgument,
-				fmt.Errorf("could not infer destination token: %w", err))
+				fmt.Errorf("could not infer destination token: %w", err).Error())
 		}
 	} else {
 		resolvedToDenom, err = d.DenomResolver.ResolveToChainDenom(chainTo, tokenTo)
 		if err != nil {
 			return "", "", connect.NewError(connect.CodeInvalidArgument,
 				fmt.Errorf("could not resolve destination token '%s' on chain '%s': %w",
-					tokenTo, chainTo, err))
+					tokenTo, chainTo, err).Error(),
+			)
 		}
 	}
 

@@ -119,8 +119,8 @@ name = "JUNO from Juno to Injective INJ"
 chain_from = "juno-1"
 token_from_denom = "ujuno"
 amount_in = "1000000"
-chain_to = "cosmoshub-4"
-token_to_denom = "uinj"
+chain_to = "injective-1"
+token_to_denom = "inj"
 type = "multihop_swap"
 
 [[case]]
@@ -128,6 +128,44 @@ name = "USDC(Noble) from Noble to AtomOne PHOTON"
 chain_from = "noble-1"
 token_from_denom = "uusdc"
 amount_in = "1000000"
-chain_to = "atomone-4"
+chain_to = "atomone-1"
 token_to_denom = "uphoton"
 type = "multihop_swap"
+
+# Source is the broker chain and the swap output has to unwind through its
+# origin chain: Osmosis (swap) -> Noble -> Cosmos Hub.
+[[case]]
+name = "OSMO from Osmosis to CosmosHub USDC(Noble)"
+chain_from = "osmosis-1"
+token_from_denom = "uosmo"
+amount_in = "10000000"
+chain_to = "cosmoshub-4"
+token_to_denom = "uusdc@noble-1"
+type = "multihop_swap"
+
+# Same shape with a different origin chain: Osmosis (swap) -> Cosmos Hub -> Injective.
+[[case]]
+name = "OSMO from Osmosis to Injective ATOM"
+chain_from = "osmosis-1"
+token_from_denom = "uosmo"
+amount_in = "10000000"
+chain_to = "injective-1"
+token_to_denom = "uatom@cosmoshub-4"
+type = "multihop_swap"
+
+# Assets the broker (Osmosis) cannot quote. TestAllTrades generates every token
+# pair from the server's own chain list, but the pathfinder cannot know whether
+# the broker has a market for a token, so swaps involving these assets are
+# skipped there instead of failing. Plain transfers of them are still tested.
+#
+# Identify the asset by where it is native, not by its denom on another chain.
+# Remove an entry once the asset becomes tradable.
+[[not_tradable]]
+origin_chain = "juno-1"
+base_denom = "cw20:juno168ctmpyppk90d34p3jjy658zf5a5l3w8wk35wht6ccqj4mr0yv8s4j5awr"
+reason = "NETA: SQS rejects its Osmosis denom as 'not a valid chain denom'"
+
+[[not_tradable]]
+origin_chain = "osmosis-1"
+base_denom = "factory/osmo1z0qrq605sjgcqpylfl4aa6s90x738j7m58wyatt0tdzflg2ha26q67k743/wbtc"
+reason = "WBTC: SQS rejects its Osmosis denom as 'not a valid chain denom'"

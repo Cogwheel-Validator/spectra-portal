@@ -3,11 +3,8 @@
 package e2e
 
 import (
-	"context"
 	"testing"
-	"time"
 
-	"connectrpc.com/connect"
 	v2beta "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v2beta"
 	"github.com/zeebo/assert"
 )
@@ -22,31 +19,27 @@ func TestBrokerSwapReachability(t *testing.T) {
 
 	for _, tc := range SwapCases {
 		t.Run(tc.Name, func(t *testing.T) {
-			// Do not spam because e2e test runs against real SQS.
-			time.Sleep(time.Duration(5 * time.Second))
-			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(10*time.Second))
-			defer cancel()
-
-			discover, err := client.FindPath(ctx, connect.NewRequest(&v2beta.FindPathRequest{
+			// The e2e test runs against real SQS; E2E_REQUEST_DELAY paces it.
+			pace(t)
+			discover := mustFindPath(t, client, &v2beta.FindPathRequest{
 				ChainFrom:      tc.ChainFrom,
 				TokenFromDenom: tc.TokenFromDenom,
 				AmountIn:       tc.AmountIn,
 				ChainTo:        tc.ChainTo,
 				TokenToDenom:   tc.TokenToDenom,
 				SmartRoute:     true,
-			}))
-			assert.NoError(t, err)
-			assert.True(t, discover.Msg.GetSuccess())
+			})
+			assert.True(t, discover.GetSuccess())
 
-			broker := discover.Msg.GetBrokerSwap()
+			broker := discover.GetBrokerSwap()
 			if broker == nil {
 				t.Fatal("expected a broker_swap route (route topology may no longer need a swap for this pair)")
 			}
 			assert.NotNil(t, broker.GetSwap())
 
-			addresses := addressesFor(t, discover.Msg.GetRequiredChains())
+			addresses := addressesFor(t, discover.GetRequiredChains())
 
-			real, err := client.FindPath(ctx, connect.NewRequest(&v2beta.FindPathRequest{
+			real := mustFindPath(t, client, &v2beta.FindPathRequest{
 				ChainFrom:      tc.ChainFrom,
 				TokenFromDenom: tc.TokenFromDenom,
 				AmountIn:       tc.AmountIn,
@@ -54,12 +47,11 @@ func TestBrokerSwapReachability(t *testing.T) {
 				TokenToDenom:   tc.TokenToDenom,
 				Addresses:      addresses,
 				SmartRoute:     true,
-			}))
-			assert.NoError(t, err)
-			assert.True(t, real.Msg.GetSuccess())
-			assert.Equal(t, real.Msg.GetResponseCode(), v2beta.ResponseCode_RESPONSE_CODE_OK)
+			})
+			assert.True(t, real.GetSuccess())
+			assert.Equal(t, real.GetResponseCode(), v2beta.ResponseCode_RESPONSE_CODE_OK)
 
-			realBroker := real.Msg.GetBrokerSwap()
+			realBroker := real.GetBrokerSwap()
 			if realBroker == nil {
 				t.Fatal("expected broker_swap route on the real-address call")
 			}

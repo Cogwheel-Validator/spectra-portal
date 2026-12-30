@@ -2,14 +2,14 @@ package rpc
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"os"
 	"time"
 
 	"buf.build/go/protovalidate"
-	"connectrpc.com/connect"
-	"connectrpc.com/grpcreflect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/grpcreflect/v2"
 	"connectrpc.com/otelconnect"
 	pfmcp "github.com/Cogwheel-Validator/spectra-portal/pathfinder/mcp"
 	"github.com/Cogwheel-Validator/spectra-portal/pathfinder/router"
@@ -182,16 +182,6 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-// recoverHandler handles panics in RPC handlers.
-func recoverHandler(ctx context.Context, spec connect.Spec, header http.Header, p any) error {
-	Logger.Error().
-		Interface("panic", p).
-		Str("procedure", spec.Procedure).
-		Msg("Panic in RPC handler")
-	// Return a generic error message to clients (don't expose internal panic details).
-	return connect.NewError(connect.CodeInternal, fmt.Errorf("internal server error"))
-}
-
 func setupRoutes(
 	mux *chi.Mux,
 	config *ServerConfig,
@@ -222,6 +212,22 @@ func addApiRoutes(mux *chi.Mux, config *ServerConfig) {
 	})
 }
 
+// splitMux routes selected procedures to a different router than the rest. It
+// implements connecthttp.ServeMux.
+type splitMux struct {
+	grouped          chi.Router
+	direct           chi.Router
+	directProcedures map[string]struct{}
+}
+
+func (m splitMux) Handle(pattern string, h http.Handler) {
+	if _, ok := m.directProcedures[pattern]; ok {
+		m.direct.Handle(pattern, h)
+		return
+	}
+	m.grouped.Handle(pattern, h)
+}
+
 func addConnectRoutes(
 	mux *chi.Mux,
 	config *ServerConfig,
@@ -244,57 +250,48 @@ func addConnectRoutes(
 		Logger.Info().Msg("Protovalidate initialized successfully")
 	}
 
-	// Configure connect options.
-	connectOpts := []connect.HandlerOption{
-		connect.WithRecover(recoverHandler),
-		connect.WithInterceptors(
-			loggingInterceptor(),
-			noCacheInterceptor(),
-		),
+	// Interceptors apply to every service registered on the server.
+	interceptors := []connect.ServerInterceptor{
+		recoverInterceptor(),
+		loggingInterceptor(),
+		noCacheInterceptor(),
 	}
 	if validator != nil {
-		connectOpts = append(connectOpts, connect.WithInterceptors(validationInterceptor(validator)))
+		interceptors = append(interceptors, validationInterceptor(validator))
 	}
 	if config.OTelConfig != nil && config.OTelConfig.EnableTracing {
-		otelInterceptor, err := otelconnect.NewInterceptor()
+		otelInterceptor, err := otelconnect.NewServerInterceptor()
 		if err != nil {
 			Logger.Warn().Err(err).Msg("Failed to create OTEL interceptor, continuing without it")
 		} else {
-			connectOpts = append(connectOpts, connect.WithInterceptors(otelInterceptor))
+			interceptors = append(interceptors, otelInterceptor)
 		}
 	}
 
-	v1Path, v1Handler := v1connect.NewPathfinderServiceHandler(v1handlers.NewServer(deps), connectOpts...)
-	_, findPathV2Handler := v2betaconnect.NewFindPathServiceHandler(v2betahandlers.NewFindPathServer(deps), connectOpts...)
-	queryV2Path, queryV2Handler := v2betaconnect.NewPathfinderQueryServiceHandler(v2betahandlers.NewQueryServer(deps), connectOpts...)
+	server := connect.NewServer(interceptors...)
+	v1connect.RegisterPathfinderServiceHandler(server, v1handlers.NewServer(deps))
+	v2betaconnect.RegisterFindPathServiceHandler(server, v2betahandlers.NewFindPathServer(deps))
+	v2betaconnect.RegisterPathfinderQueryServiceHandler(server, v2betahandlers.NewQueryServer(deps))
+	if config.EnableReflection {
+		grpcreflect.Register(server)
+		Logger.Info().Msg("gRPC reflection enabled")
+	}
 
 	mux.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(60 * time.Second))
 		if config.MaxConcurrentRequests != nil && *config.MaxConcurrentRequests > 0 {
 			r.Use(middleware.Throttle(*config.MaxConcurrentRequests))
 		}
-		r.Handle(v1Path+"*", v1Handler)
-		// v2beta FindPath is mounted per procedure so that the streaming
-		// procedure can live outside the timeout/throttle group.
-		r.Handle(v2betaconnect.FindPathServiceFindPathProcedure, findPathV2Handler)
-		r.Handle(queryV2Path+"*", queryV2Handler)
-
-		if config.EnableReflection {
-			reflector := grpcreflect.NewStaticReflector(
-				v1connect.PathfinderServiceName,
-				v2betaconnect.FindPathServiceName,
-				v2betaconnect.PathfinderQueryServiceName,
-			)
-			reflectPath, reflectHandler := grpcreflect.NewHandlerV1(reflector, connectOpts...)
-			r.Handle(reflectPath+"*", reflectHandler)
-			reflectAlphaPath, reflectAlphaHandler := grpcreflect.NewHandlerV1Alpha(reflector, connectOpts...)
-			r.Handle(reflectAlphaPath+"*", reflectAlphaHandler)
-			Logger.Info().Msg("gRPC reflection enabled")
-		}
+		// The streaming procedure is mounted directly on mux so it can live
+		// outside the timeout/throttle group; everything else goes through r.
+		connecthttp.Mount(splitMux{
+			grouped: r,
+			direct:  mux,
+			directProcedures: map[string]struct{}{
+				v2betaconnect.FindPathServiceFindPathStreamingProcedure: {},
+			},
+		}, server)
 	})
-
-	// Streaming handler, lives outside the timeout/throttle group.
-	mux.Handle(v2betaconnect.FindPathServiceFindPathStreamingProcedure, findPathV2Handler)
 
 	// MCP uses long-lived streams, so like the streaming RPC it sits outside
 	// the timeout group; the concurrency throttle still applies.

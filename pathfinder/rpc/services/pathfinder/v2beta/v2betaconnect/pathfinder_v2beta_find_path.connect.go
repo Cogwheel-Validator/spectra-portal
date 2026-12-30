@@ -5,162 +5,211 @@
 package v2betaconnect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v2beta "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v2beta"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// FindPathServiceName is the fully-qualified name of the FindPathService service.
 	FindPathServiceName = "pathfinder.v2beta.FindPathService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// FindPathServiceFindPathProcedure is the fully-qualified name of the FindPathService's FindPath
-	// RPC.
+	// FindPathServiceFindPathProcedure is the procedure name of the FindPathService's FindPath RPC.
 	FindPathServiceFindPathProcedure = "/pathfinder.v2beta.FindPathService/FindPath"
-	// FindPathServiceFindPathStreamingProcedure is the fully-qualified name of the FindPathService's
+	// FindPathServiceFindPathStreamingProcedure is the procedure name of the FindPathService's
 	// FindPathStreaming RPC.
 	FindPathServiceFindPathStreamingProcedure = "/pathfinder.v2beta.FindPathService/FindPathStreaming"
+)
+
+var (
+	findPathServiceFindPathSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeUnary,
+			Schema:           v2beta.File_pathfinder_v2beta_pathfinder_v2beta_find_path_proto.Services().ByName("FindPathService").Methods().ByName("FindPath"),
+			Procedure:        FindPathServiceFindPathProcedure,
+			IdempotencyLevel: connect.IdempotencyNoSideEffects,
+		}
+	})
+	findPathServiceFindPathStreamingSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeBidi,
+			Schema:     v2beta.File_pathfinder_v2beta_pathfinder_v2beta_find_path_proto.Services().ByName("FindPathService").Methods().ByName("FindPathStreaming"),
+			Procedure:  FindPathServiceFindPathStreamingProcedure,
+		}
+	})
 )
 
 // FindPathServiceClient is a client for the pathfinder.v2beta.FindPathService service.
 type FindPathServiceClient interface {
 	// FindPath finds and validates a route between two chains
 	// Supports human-readable denoms (e.g., "uatone") or IBC denoms
-	FindPath(context.Context, *connect.Request[v2beta.FindPathRequest]) (*connect.Response[v2beta.FindPathResponse], error)
+	FindPath(context.Context, *v2beta.FindPathRequest) (*v2beta.FindPathResponse, error)
 	// FindPathStreaming is the bidirectional-streaming counterpart of
 	// FindPath, for clients that want a route/quote that stays fresh
 	// without re-polling. Runtime contract:
-	//   - The client must send its first FindPathStreamingRequest within 60s
-	//     of opening the stream, or the server closes it.
-	//   - After each response, if the client sends no new request for 15s,
-	//     the server automatically recomputes the route from the
-	//     last-received request and pushes an updated response (no new
-	//     request needed to keep the quote current).
-	//   - The stream has a hard 1-hour lifetime cap regardless of activity;
-	//     the server closes it at that point and the client must reopen.
-	FindPathStreaming(context.Context) *connect.BidiStreamForClient[v2beta.FindPathStreamingRequest, v2beta.FindPathStreamingResponse]
+	// - The client must send its first FindPathStreamingRequest within 60s
+	//   of opening the stream, or the server closes it.
+	// - After each response, if the client sends no new request for 15s,
+	//   the server automatically recomputes the route from the
+	//   last-received request and pushes an updated response (no new
+	//   request needed to keep the quote current).
+	// - The stream has a hard 1-hour lifetime cap regardless of activity;
+	//   the server closes it at that point and the client must reopen.
+	FindPathStreaming(context.Context) (FindPathServiceFindPathStreamingClientStream, error)
 }
 
 // NewFindPathServiceClient constructs a client for the pathfinder.v2beta.FindPathService service.
-// By default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped
-// responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewFindPathServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) FindPathServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	findPathServiceMethods := v2beta.File_pathfinder_v2beta_pathfinder_v2beta_find_path_proto.Services().ByName("FindPathService").Methods()
-	return &findPathServiceClient{
-		findPath: connect.NewClient[v2beta.FindPathRequest, v2beta.FindPathResponse](
-			httpClient,
-			baseURL+FindPathServiceFindPathProcedure,
-			connect.WithSchema(findPathServiceMethods.ByName("FindPath")),
-			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
-			connect.WithClientOptions(opts...),
-		),
-		findPathStreaming: connect.NewClient[v2beta.FindPathStreamingRequest, v2beta.FindPathStreamingResponse](
-			httpClient,
-			baseURL+FindPathServiceFindPathStreamingProcedure,
-			connect.WithSchema(findPathServiceMethods.ByName("FindPathStreaming")),
-			connect.WithClientOptions(opts...),
-		),
+// Multiple service clients may share a single connect.Client.
+func NewFindPathServiceClient(client *connect.Client) FindPathServiceClient {
+	return &findPathServiceClient{client: client}
+}
+
+// FindPathServiceFindPathStreamingClientStream is the client stream for the FindPathService's
+// FindPathStreaming RPC.
+type FindPathServiceFindPathStreamingClientStream struct {
+	stream connect.ClientStream
+}
+
+// SendHeaders opens the stream and flushes the request headers without a message. The first Send or
+// Receive does this implicitly.
+func (s FindPathServiceFindPathStreamingClientStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a request message to the server.
+func (s FindPathServiceFindPathStreamingClientStream) Send(req *v2beta.FindPathStreamingRequest) error {
+	return s.stream.Send(req)
+}
+
+// CloseSend closes the request side of the stream.
+func (s FindPathServiceFindPathStreamingClientStream) CloseSend() error {
+	return s.stream.CloseSend()
+}
+
+// Receive returns the next response message from the server.
+func (s FindPathServiceFindPathStreamingClientStream) Receive() (*v2beta.FindPathStreamingResponse, error) {
+	var res v2beta.FindPathStreamingResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
 	}
+	return &res, nil
 }
 
-// findPathServiceClient implements FindPathServiceClient.
-type findPathServiceClient struct {
-	findPath          *connect.Client[v2beta.FindPathRequest, v2beta.FindPathResponse]
-	findPathStreaming *connect.Client[v2beta.FindPathStreamingRequest, v2beta.FindPathStreamingResponse]
-}
-
-// FindPath calls pathfinder.v2beta.FindPathService.FindPath.
-func (c *findPathServiceClient) FindPath(ctx context.Context, req *connect.Request[v2beta.FindPathRequest]) (*connect.Response[v2beta.FindPathResponse], error) {
-	return c.findPath.CallUnary(ctx, req)
-}
-
-// FindPathStreaming calls pathfinder.v2beta.FindPathService.FindPathStreaming.
-func (c *findPathServiceClient) FindPathStreaming(ctx context.Context) *connect.BidiStreamForClient[v2beta.FindPathStreamingRequest, v2beta.FindPathStreamingResponse] {
-	return c.findPathStreaming.CallBidiStream(ctx)
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s FindPathServiceFindPathStreamingClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // FindPathServiceHandler is an implementation of the pathfinder.v2beta.FindPathService service.
 type FindPathServiceHandler interface {
 	// FindPath finds and validates a route between two chains
 	// Supports human-readable denoms (e.g., "uatone") or IBC denoms
-	FindPath(context.Context, *connect.Request[v2beta.FindPathRequest]) (*connect.Response[v2beta.FindPathResponse], error)
+	FindPath(context.Context, *v2beta.FindPathRequest) (*v2beta.FindPathResponse, error)
 	// FindPathStreaming is the bidirectional-streaming counterpart of
 	// FindPath, for clients that want a route/quote that stays fresh
 	// without re-polling. Runtime contract:
-	//   - The client must send its first FindPathStreamingRequest within 60s
-	//     of opening the stream, or the server closes it.
-	//   - After each response, if the client sends no new request for 15s,
-	//     the server automatically recomputes the route from the
-	//     last-received request and pushes an updated response (no new
-	//     request needed to keep the quote current).
-	//   - The stream has a hard 1-hour lifetime cap regardless of activity;
-	//     the server closes it at that point and the client must reopen.
-	FindPathStreaming(context.Context, *connect.BidiStream[v2beta.FindPathStreamingRequest, v2beta.FindPathStreamingResponse]) error
+	// - The client must send its first FindPathStreamingRequest within 60s
+	//   of opening the stream, or the server closes it.
+	// - After each response, if the client sends no new request for 15s,
+	//   the server automatically recomputes the route from the
+	//   last-received request and pushes an updated response (no new
+	//   request needed to keep the quote current).
+	// - The stream has a hard 1-hour lifetime cap regardless of activity;
+	//   the server closes it at that point and the client must reopen.
+	FindPathStreaming(context.Context, FindPathServiceFindPathStreamingServerStream) error
 }
 
-// NewFindPathServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewFindPathServiceHandler(svc FindPathServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	findPathServiceMethods := v2beta.File_pathfinder_v2beta_pathfinder_v2beta_find_path_proto.Services().ByName("FindPathService").Methods()
-	findPathServiceFindPathHandler := connect.NewUnaryHandler(
-		FindPathServiceFindPathProcedure,
-		svc.FindPath,
-		connect.WithSchema(findPathServiceMethods.ByName("FindPath")),
-		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
-		connect.WithHandlerOptions(opts...),
+// RegisterFindPathServiceHandler registers svc as the pathfinder.v2beta.FindPathService
+// implementation on server.
+func RegisterFindPathServiceHandler(server *connect.Server, svc FindPathServiceHandler) {
+	adapter := findPathServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: findPathServiceFindPathSpec(), Handler: adapter.findPath},
+		connect.Method{Spec: findPathServiceFindPathStreamingSpec(), Handler: adapter.findPathStreaming},
 	)
-	findPathServiceFindPathStreamingHandler := connect.NewBidiStreamHandler(
-		FindPathServiceFindPathStreamingProcedure,
-		svc.FindPathStreaming,
-		connect.WithSchema(findPathServiceMethods.ByName("FindPathStreaming")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/pathfinder.v2beta.FindPathService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case FindPathServiceFindPathProcedure:
-			findPathServiceFindPathHandler.ServeHTTP(w, r)
-		case FindPathServiceFindPathStreamingProcedure:
-			findPathServiceFindPathStreamingHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
+}
+
+// FindPathServiceFindPathStreamingServerStream is the server stream for the FindPathService's
+// FindPathStreaming RPC.
+type FindPathServiceFindPathStreamingServerStream struct {
+	stream connect.ServerStream
+}
+
+// Receive returns the next request message from the client.
+func (s FindPathServiceFindPathStreamingServerStream) Receive() (*v2beta.FindPathStreamingRequest, error) {
+	var req v2beta.FindPathStreamingRequest
+	if err := s.stream.Receive(&req); err != nil {
+		return nil, err
+	}
+	return &req, nil
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s FindPathServiceFindPathStreamingServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s FindPathServiceFindPathStreamingServerStream) Send(res *v2beta.FindPathStreamingResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedFindPathServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedFindPathServiceHandler struct{}
 
-func (UnimplementedFindPathServiceHandler) FindPath(context.Context, *connect.Request[v2beta.FindPathRequest]) (*connect.Response[v2beta.FindPathResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("pathfinder.v2beta.FindPathService.FindPath is not implemented"))
+func (UnimplementedFindPathServiceHandler) FindPath(context.Context, *v2beta.FindPathRequest) (*v2beta.FindPathResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "pathfinder.v2beta.FindPathService.FindPath is not implemented")
 }
 
-func (UnimplementedFindPathServiceHandler) FindPathStreaming(context.Context, *connect.BidiStream[v2beta.FindPathStreamingRequest, v2beta.FindPathStreamingResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("pathfinder.v2beta.FindPathService.FindPathStreaming is not implemented"))
+func (UnimplementedFindPathServiceHandler) FindPathStreaming(context.Context, FindPathServiceFindPathStreamingServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "pathfinder.v2beta.FindPathService.FindPathStreaming is not implemented")
+}
+
+type findPathServiceClient struct {
+	client *connect.Client
+}
+
+func (c *findPathServiceClient) FindPath(ctx context.Context, req *v2beta.FindPathRequest) (*v2beta.FindPathResponse, error) {
+	var res v2beta.FindPathResponse
+	if err := c.client.CallUnary(ctx, findPathServiceFindPathSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *findPathServiceClient) FindPathStreaming(ctx context.Context) (FindPathServiceFindPathStreamingClientStream, error) {
+	stream, err := c.client.CallClientStream(ctx, findPathServiceFindPathStreamingSpec())
+	if err != nil {
+		return FindPathServiceFindPathStreamingClientStream{}, err
+	}
+	return FindPathServiceFindPathStreamingClientStream{stream: stream}, nil
+}
+
+type findPathServiceHandler struct{ svc FindPathServiceHandler }
+
+func (h findPathServiceHandler) findPath(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v2beta.FindPathRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.FindPath(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h findPathServiceHandler) findPathStreaming(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	return h.svc.FindPathStreaming(ctx, FindPathServiceFindPathStreamingServerStream{stream: stream})
 }

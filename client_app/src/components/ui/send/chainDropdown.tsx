@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ClientChain } from "@/components/modules/tomlTypes";
+import { useWallet } from "@/context/walletContext";
 
 interface ChainDropdownProps {
     chains: ClientChain[];
@@ -12,6 +13,7 @@ interface ChainDropdownProps {
     placeholder?: string;
     disabled?: boolean;
     label?: string;
+    /** kept for call-site compatibility; the redesigned pickers look the same on both sides */
     variant?: "from" | "to";
 }
 
@@ -22,8 +24,8 @@ export default function ChainDropdown({
     placeholder = "Select chain",
     disabled = false,
     label,
-    variant = "from",
 }: ChainDropdownProps) {
+    const { isConnectedToChain } = useWallet();
     const [isOpen, setIsOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
     const dropdownRef = useRef<HTMLDivElement>(null);
@@ -79,74 +81,72 @@ export default function ChainDropdown({
         [filteredChains, handleSelect],
     );
 
-    const borderColor = variant === "from" ? "border-orange-500" : "border-teal-400";
-    const shadowColor = variant === "from" ? "shadow-orange-800/70" : "shadow-teal-700/70";
-    const hoverBg = variant === "from" ? "hover:bg-orange-500/20" : "hover:bg-teal-400/20";
-
     return (
         <div className="relative" ref={dropdownRef}>
-            {label && <span className="text-sm font-medium text-gray-300 mb-1 block">{label}</span>}
+            {label && (
+                <span className="text-xs font-medium text-base-content/60 mb-1 block">{label}</span>
+            )}
 
-            {/* Trigger Button */}
             <button
                 type="button"
                 onClick={() => !disabled && setIsOpen(!isOpen)}
                 disabled={disabled}
+                aria-label={placeholder}
+                aria-expanded={isOpen}
                 className={`
-                    w-full flex items-center justify-between gap-3 px-4 py-3
-                    bg-slate-800/50 rounded-lg border border-slate-600/50
-                    transition-all duration-200
-                    ${disabled ? "opacity-50 cursor-not-allowed" : "hover:bg-slate-700/50 hover:border-slate-500 cursor-pointer"}
-                    ${isOpen ? "ring-2 ring-slate-500" : ""}
+                    w-full min-h-13 flex items-center gap-3 px-3 py-2 text-left
+                    bg-base-100 rounded-xl border border-base-content/10
+                    transition-colors duration-150
+                    ${disabled ? "opacity-50 cursor-not-allowed" : "hover:border-base-content/25 cursor-pointer"}
+                    ${isOpen ? "border-primary/60" : ""}
                 `}
             >
-                <div className="flex items-center gap-3">
-                    {selectedChain ? (
-                        <>
-                            <Image
-                                src={selectedChain.chain_logo || "/unknown.jpg"}
-                                alt={selectedChain.name}
-                                width={32}
-                                height={32}
-                                className={`rounded-full border-2 ${borderColor} shadow-lg ${shadowColor}`}
-                                loading="eager"
-                            />
-                            <span className="font-medium text-white">{selectedChain.name}</span>
-                        </>
-                    ) : (
-                        <>
-                            <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center">
-                                <span className="text-slate-400 text-sm">?</span>
-                            </div>
-                            <span className="text-slate-400">{placeholder}</span>
-                        </>
-                    )}
-                </div>
+                {selectedChain ? (
+                    <>
+                        <Image
+                            src={selectedChain.chain_logo || "/unknown.jpg"}
+                            alt=""
+                            width={30}
+                            height={30}
+                            className="rounded-full shrink-0"
+                            loading="eager"
+                        />
+                        <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                            <span className="text-sm font-semibold truncate">
+                                {selectedChain.name}
+                            </span>
+                            <span className="font-mono text-[11.5px] text-base-content/55 truncate">
+                                {selectedChain.id}
+                            </span>
+                        </span>
+                    </>
+                ) : (
+                    <>
+                        <span className="size-7.5 shrink-0 rounded-full bg-base-content/10 flex items-center justify-center text-base-content/50 text-sm">
+                            ?
+                        </span>
+                        <span className="flex-1 text-sm text-base-content/55">{placeholder}</span>
+                    </>
+                )}
                 <ChevronDown
-                    className={`w-5 h-5 text-slate-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
+                    className={`size-4 shrink-0 text-base-content/55 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
                 />
             </button>
 
-            {/* Dropdown Menu */}
             {isOpen && (
-                <div className="absolute z-50 w-full mt-2 bg-slate-800 border border-slate-600 rounded-lg shadow-xl overflow-hidden">
-                    {/* Search Input */}
-                    <div className="p-2 border-b border-slate-700">
-                        <input
-                            ref={inputRef}
-                            type="text"
-                            placeholder="Search chains..."
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            onKeyDown={handleKeyDown}
-                            className="w-full px-3 py-2 bg-slate-900/50 border border-slate-700 rounded-md text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-500"
-                        />
-                    </div>
-
-                    {/* Chain List */}
-                    <div className="max-h-64 overflow-y-auto">
+                <div className="absolute z-50 left-0 right-0 mt-1.5 bg-base-100 border border-base-content/15 rounded-xl shadow-2xl p-1.5">
+                    <input
+                        ref={inputRef}
+                        type="text"
+                        placeholder="Search chains..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onKeyDown={handleKeyDown}
+                        className="w-full mb-1 px-3 py-2 text-sm bg-base-300 border border-base-content/10 rounded-lg placeholder:text-base-content/40 focus:outline-none focus:border-primary/60"
+                    />
+                    <div className="max-h-64 overflow-y-auto flex flex-col gap-px">
                         {filteredChains.length === 0 ? (
-                            <div className="px-4 py-3 text-slate-400 text-center">
+                            <div className="px-3 py-3 text-sm text-base-content/55 text-center">
                                 No chains found
                             </div>
                         ) : (
@@ -155,26 +155,35 @@ export default function ChainDropdown({
                                     key={chain.id}
                                     type="button"
                                     onClick={() => handleSelect(chain.id)}
-                                    className={`
-                                        w-full flex items-center gap-3 px-4 py-3 text-left
-                                        transition-colors duration-150
-                                        ${chain.id === selectedChainId ? "bg-slate-700/50" : hoverBg}
-                                    `}
+                                    className={`w-full flex items-center gap-3 px-2.5 py-2 text-left rounded-lg transition-colors ${
+                                        chain.id === selectedChainId
+                                            ? "bg-primary/10"
+                                            : "hover:bg-base-content/5"
+                                    }`}
                                 >
                                     <Image
                                         src={chain.chain_logo || "/unknown.jpg"}
-                                        alt={chain.name}
-                                        width={28}
-                                        height={28}
-                                        className="rounded-full"
+                                        alt=""
+                                        width={26}
+                                        height={26}
+                                        className="rounded-full shrink-0"
                                         loading="eager"
                                     />
-                                    <div className="flex flex-col">
-                                        <span className="font-medium text-white">{chain.name}</span>
-                                        <span className="text-xs text-slate-400">{chain.id}</span>
-                                    </div>
+                                    <span className="flex-1 min-w-0 flex flex-col">
+                                        <span className="text-[13px] font-semibold truncate">
+                                            {chain.name}
+                                        </span>
+                                        <span className="font-mono text-[11px] text-base-content/55 truncate">
+                                            {chain.id}
+                                        </span>
+                                    </span>
+                                    {isConnectedToChain(chain.id) && (
+                                        <span className="text-[11px] font-medium text-success">
+                                            Connected
+                                        </span>
+                                    )}
                                     {chain.id === selectedChainId && (
-                                        <span className="ml-auto text-teal-400">✓</span>
+                                        <span className="text-primary">✓</span>
                                     )}
                                 </button>
                             ))

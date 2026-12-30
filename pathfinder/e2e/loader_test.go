@@ -9,7 +9,8 @@ import (
 	"os"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	v2beta "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v2beta"
 	v2betaconnect "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v2beta/v2betaconnect"
 	"github.com/pelletier/go-toml/v2"
@@ -44,26 +45,26 @@ type testCasesFile struct {
 // routes are used for basic pathfinder e2e transfer tests.
 func loadBasicRoutes() ([]BasicRoutes, error) {
 	httpClient := &http.Client{Timeout: 30 * time.Second}
-	client := v2betaconnect.NewPathfinderQueryServiceClient(httpClient, BaseURL())
+	client := v2betaconnect.NewPathfinderQueryServiceClient(connect.NewClient(connecthttp.NewTransport(httpClient, BaseURL())))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	chainList, err := client.ListSupportedChains(ctx, connect.NewRequest(&emptypb.Empty{}))
+	chainList, err := client.ListSupportedChains(ctx, &emptypb.Empty{})
 	if err != nil {
 		return nil, fmt.Errorf("list supported chains: %w", err)
 	}
 
 	var basicRoutes []BasicRoutes
-	for _, chain := range chainList.Msg.ChainIds {
-		chainData, err := func() (*connect.Response[v2beta.GetChainInfoResponse], error) {
+	for _, chain := range chainList.ChainIds {
+		chainData, err := func() (*v2beta.GetChainInfoResponse, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			return client.GetChainInfo(ctx, connect.NewRequest(&v2beta.GetChainInfoRequest{ChainId: chain}))
+			return client.GetChainInfo(ctx, &v2beta.GetChainInfoRequest{ChainId: chain})
 		}()
 		if err != nil {
 			return nil, fmt.Errorf("get chain info for %q: %w", chain, err)
 		}
-		addRoutes(&basicRoutes, chainData.Msg)
+		addRoutes(&basicRoutes, chainData)
 	}
 	return basicRoutes, nil
 }

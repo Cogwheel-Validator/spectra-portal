@@ -217,10 +217,22 @@ snyk-local:
 	snyk test --all-projects
 	@echo "All files vulnerability checked successfully with snyk!"
 
+# Runs the e2e suite against a running pathfinder, including TestAllTrades,
+# which requests every token pair the server knows about.
+#   DELAY - optional pause before each request that quotes a swap, as a Go
+#           duration. Empty (default) sends them back to back; set it when the
+#           server uses the public, rate limited SQS:   make test-e2e DELAY=2s
+#   RUN   - optional -run pattern to run a part of the suite:
+#           make test-e2e RUN='TestAllTrades/osmosis-1/cosmoshub-4'
+#   SHORT - set to 1 to skip TestAllTrades:        make test-e2e SHORT=1
+DELAY ?=
+RUN ?=
+SHORT ?=
 test-e2e:
 	@echo "Running e2e tests..."
 	@read -p "Enter whole URL to working instance of pathfinder (example http://localhost:8080): " URL && \
-	E2E_PATHFINDER_URL=$$URL go test -tags=e2e ./pathfinder/e2e/... -v
+	E2E_PATHFINDER_URL=$$URL E2E_REQUEST_DELAY=$(DELAY) go test -tags=e2e ./pathfinder/e2e/... -v -timeout 0 \
+		$(if $(RUN),-run '$(RUN)') $(if $(SHORT),-short)
 	@echo "E2e tests completed successfully!"
 
 test:

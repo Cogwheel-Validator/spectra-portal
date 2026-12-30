@@ -17,7 +17,7 @@ import (
 	"net/http"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/handlers/common"
 	v2betahandlers "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/handlers/v2beta"
 	v2beta "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v2beta"
@@ -164,7 +164,7 @@ func (t *tools) register(s *sdk.Server) {
 		Description: "List the IDs of all chains the Pathfinder supports.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
-		return call(t.query.ListSupportedChains(ctx, connect.NewRequest(&emptypb.Empty{})))
+		return call(t.query.ListSupportedChains(ctx, &emptypb.Empty{}))
 	})
 
 	sdk.AddTool(s, &sdk.Tool{
@@ -172,9 +172,9 @@ func (t *tools) register(s *sdk.Server) {
 		Description: "Get information about one supported chain (name, prefix, connected chains, tokens).",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in chainInfoInput) (*sdk.CallToolResult, any, error) {
-		return call(t.query.GetChainInfo(ctx, connect.NewRequest(&v2beta.GetChainInfoRequest{
+		return call(t.query.GetChainInfo(ctx, &v2beta.GetChainInfoRequest{
 			ChainId: in.ChainID, ShowSymbols: in.ShowSymbols,
-		})))
+		}))
 	})
 
 	sdk.AddTool(s, &sdk.Tool{
@@ -182,7 +182,7 @@ func (t *tools) register(s *sdk.Server) {
 		Description: "List native and IBC tokens available on a chain, with their denoms.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in chainInput) (*sdk.CallToolResult, any, error) {
-		return call(t.query.GetChainTokens(ctx, connect.NewRequest(&v2beta.GetChainTokensRequest{ChainId: in.ChainID})))
+		return call(t.query.GetChainTokens(ctx, &v2beta.GetChainTokensRequest{ChainId: in.ChainID}))
 	})
 
 	sdk.AddTool(s, &sdk.Tool{
@@ -190,9 +190,9 @@ func (t *tools) register(s *sdk.Server) {
 		Description: "Resolve a denom (native or ibc/...) on a chain to its base denom, origin chain and where else it exists.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in lookupDenomInput) (*sdk.CallToolResult, any, error) {
-		return call(t.query.LookupDenom(ctx, connect.NewRequest(&v2beta.LookupDenomRequest{
+		return call(t.query.LookupDenom(ctx, &v2beta.LookupDenomRequest{
 			ChainId: in.ChainID, Denom: in.Denom,
-		})))
+		}))
 	})
 
 	sdk.AddTool(s, &sdk.Tool{
@@ -200,9 +200,9 @@ func (t *tools) register(s *sdk.Server) {
 		Description: "Get the denom of a token on every supported chain.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in tokenDenomsInput) (*sdk.CallToolResult, any, error) {
-		return call(t.query.GetTokenDenoms(ctx, connect.NewRequest(&v2beta.GetTokenDenomsRequest{
+		return call(t.query.GetTokenDenoms(ctx, &v2beta.GetTokenDenomsRequest{
 			BaseDenom: in.BaseDenom, OriginChain: in.OriginChain, OnChainId: in.OnChainID,
-		})))
+		}))
 	})
 
 	sdk.AddTool(s, &sdk.Tool{
@@ -218,7 +218,7 @@ func (t *tools) register(s *sdk.Server) {
 		for i, a := range in.Addresses {
 			addrs[i] = &v2beta.ChainAddress{ChainId: a.ChainID, Address: a.Address}
 		}
-		return call(t.findPath.FindPath(ctx, connect.NewRequest(&v2beta.FindPathRequest{
+		return call(t.findPath.FindPath(ctx, &v2beta.FindPathRequest{
 			ChainFrom:      in.ChainFrom,
 			TokenFromDenom: in.TokenFrom,
 			AmountIn:       in.AmountIn,
@@ -227,7 +227,7 @@ func (t *tools) register(s *sdk.Server) {
 			Addresses:      addrs,
 			SmartRoute:     in.SmartRoute,
 			SlippageBps:    in.SlippageBps,
-		})))
+		}))
 	})
 }
 
@@ -237,11 +237,11 @@ func (t *tools) register(s *sdk.Server) {
 func call[T any, P interface {
 	*T
 	proto.Message
-}](resp *connect.Response[T], err error) (*sdk.CallToolResult, any, error) {
+}](resp *T, err error) (*sdk.CallToolResult, any, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s", connect.CodeOf(err).String()+": "+errMessage(err))
 	}
-	b, err := protoJSON(P(resp.Msg))
+	b, err := protoJSON(P(resp))
 	if err != nil {
 		return nil, nil, err
 	}

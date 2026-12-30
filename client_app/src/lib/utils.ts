@@ -61,6 +61,21 @@ export function baseUnitsToHuman(baseUnits: string, decimals: number = 6): numbe
 }
 
 /**
+ * Converts base units to an exact plain decimal string (no grouping, no rounding), the
+ * inverse of humanToBaseUnits. Use it wherever the value is sent rather than displayed.
+ *
+ * @param baseUnits - The non-negative amount in base units
+ * @param decimals - The number of decimal places for the token (default: 6)
+ * @returns The exact amount (e.g., "0.000000001" for 1000000000n with 18 decimals)
+ */
+export function baseUnitsToDecimalString(baseUnits: bigint, decimals: number = 6): string {
+    const digits = baseUnits.toString().padStart(decimals + 1, "0");
+    const whole = digits.slice(0, digits.length - decimals);
+    const fraction = digits.slice(digits.length - decimals).replace(/0+$/, "");
+    return fraction ? `${whole}.${fraction}` : whole;
+}
+
+/**
  * Formats a base unit amount for display with proper decimal places.
  *
  * @param baseUnits - The amount in base units as a string

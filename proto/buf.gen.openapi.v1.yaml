@@ -4,7 +4,7 @@ inputs:
     paths:
       - pathfinder/v1
 plugins:
-  - local: protoc-gen-connect-openapi
+  - remote: buf.build/community/sudorandom-connect-openapi
     out: ../docs/openapi
     opt:
       - format=yaml

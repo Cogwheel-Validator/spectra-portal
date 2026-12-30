@@ -1,21 +1,24 @@
 "use client";
 
-import { ArrowDown, ArrowRight } from "lucide-react";
+import { ArrowDownUp } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ClientChain, ClientConfig, ClientToken } from "@/components/modules/tomlTypes";
 import FromSection from "@/components/ui/send/fromSection";
+import { getResponseImpact, HIGH_IMPACT_PCT } from "@/components/ui/send/priceImpact";
 import RouteDisplay from "@/components/ui/send/routeDisplay";
 import ToSection from "@/components/ui/send/toSection";
 import TransferButton from "@/components/ui/send/transferButton";
 import TransferModeToggle from "@/components/ui/send/transferModeToggle";
 import WalletConnect from "@/components/ui/wallet/walletConnect";
-import { useTransfer } from "@/context/transferContext";
+import { endsWithWalletSwap, useTransfer } from "@/context/transferContext";
 import { useWallet } from "@/context/walletContext";
 import { useBalanceValidation } from "@/hooks/useBalanceValidation";
 import { useDebouncedCallback } from "@/hooks/useDebounce";
 import { usePathfinderQuery } from "@/hooks/usePathfinderQuery";
 import { useRouteInfo } from "@/hooks/useRouteInfo";
 import { useTransferFormState } from "@/hooks/useTransferFormState";
+import { validateRecipientAddress } from "@/lib/address";
+import { spendableBalance } from "@/lib/fees";
 import {
     type ChainAddress,
     ResponseCode,
@@ -59,6 +62,7 @@ export default function SendUI({
         handleSendTokenChange,
         handleReceiveTokenChange,
         handleAmountChange,
+        handleFlip,
     } = useTransferFormState({
         initialSendChain,
         initialReceiveChain,
@@ -146,10 +150,35 @@ export default function SendUI({
 
     // Wallet addresses
     const senderAddress = useMemo(() => getAddress(sendChain) ?? "", [sendChain, getAddress]);
-    const receiverAddress = useMemo(
+    const walletReceiver = useMemo(
         () => getAddress(receiveChain) ?? "",
         [receiveChain, getAddress],
     );
+
+    // Optional custom recipient. Sending anywhere but your own wallet needs an explicit
+    // "I trust this address" confirmation (IBC transfers to exchanges can lose funds).
+    const [recipientEditing, setRecipientEditing] = useState(false);
+    const [recipientOverride, setRecipientOverride] = useState("");
+    const [trustAckFor, setTrustAckFor] = useState("");
+    const overrideTrim = recipientOverride.trim();
+    const overrideError = useMemo(
+        () =>
+            overrideTrim && receiveChainData
+                ? validateRecipientAddress(overrideTrim, receiveChainData.bech32_prefix)
+                : null,
+        [overrideTrim, receiveChainData],
+    );
+    const overrideActive =
+        overrideTrim !== "" && overrideError === null && overrideTrim !== walletReceiver;
+    const receiverAddress = overrideActive ? overrideTrim : walletReceiver;
+    const trustAcked = !overrideActive || trustAckFor === overrideTrim;
+
+    // A custom recipient belongs to one destination chain
+    // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the chain changes
+    useEffect(() => {
+        setRecipientOverride("");
+        setRecipientEditing(false);
+    }, [receiveChain]);
 
     // Balance validation hook - get sender balance for sorting tokens
     const { senderBalance } = useBalanceValidation(sendChain, senderAddress, null, amount);
@@ -188,6 +217,7 @@ export default function SendUI({
 
     // Recompute balance validation with selected token
     const {
+        tokenBalance: finalTokenBalance,
         formattedBalance: finalFormattedBalance,
         insufficientBalance: finalInsufficientBalance,
         balanceLoading: finalBalanceLoading,
@@ -223,12 +253,13 @@ export default function SendUI({
         if (requiredChainIds.length === 0) return [];
         const addresses: ChainAddress[] = [];
         for (const chainId of requiredChainIds) {
-            const address = getAddress(chainId);
+            const address =
+                chainId === receiveChain && overrideActive ? overrideTrim : getAddress(chainId);
             if (!address) return [];
             addresses.push({ chainId, address } as ChainAddress);
         }
         return addresses;
-    }, [requiredChainIds, getAddress]);
+    }, [requiredChainIds, getAddress, receiveChain, overrideActive, overrideTrim]);
 
     const addressesPresent = chainAddresses.length > 0;
 
@@ -364,6 +395,56 @@ export default function SendUI({
         setTransferMode,
     ]);
 
+    // Base-unit balances used by the Half / Max buttons. Max leaves enough of the chain's
+    // fee token behind to pay for the transaction.
+    const tokenBalance = useMemo(() => BigInt(finalTokenBalance ?? "0"), [finalTokenBalance]);
+    const maxAmount = useMemo(
+        () => spendableBalance(tokenBalance, sendChainData, selectedSendToken?.denom ?? ""),
+        [tokenBalance, sendChainData, selectedSendToken],
+    );
+
+    // Chains the route passes through, source first. Falls back to the two endpoints.
+    const routePath = useMemo((): ClientChain[] => {
+        const ids = (() => {
+            if (!pathfinderResponse?.success) return [];
+            switch (pathfinderResponse.route.case) {
+                case "indirect":
+                case "brokerSwap":
+                    return pathfinderResponse.route.value.path;
+                default:
+                    return [sendChain, receiveChain];
+            }
+        })();
+        return ids.map((id) => getChainById(id)).filter((c): c is ClientChain => c !== undefined);
+    }, [pathfinderResponse, sendChain, receiveChain, getChainById]);
+
+    // The swap runs on the DEX chain in the path (the quote's `broker` is not guaranteed to be a chain id)
+    const swapChainId =
+        pathfinderResponse?.success && pathfinderResponse.route.case === "brokerSwap"
+            ? (routePath.find((c) => c.is_dex)?.id ??
+              pathfinderResponse.route.value.swap?.broker ??
+              null)
+            : null;
+
+    // Price impact exists only for swaps; it is the portal's only value signal (no USD prices)
+    const impact = useMemo(() => getResponseImpact(pathfinderResponse), [pathfinderResponse]);
+    const highImpact = impact !== null && impact.pct >= HIGH_IMPACT_PCT;
+
+    // A high price impact must be acknowledged for this exact quote's inputs
+    const ackKey = `${sendChain}|${receiveChain}|${sendToken}|${receiveToken}|${amount}|${mode}`;
+    const [ackedKey, setAckedKey] = useState<string | null>(null);
+    const acknowledged = ackedKey === ackKey;
+    const needsAcknowledge = highImpact && !acknowledged;
+
+    // Expected output for the "You receive" row
+    const outputLabel = useMemo(() => {
+        if (!routeInfo || !selectedReceiveToken) return null;
+        const decimals = selectedReceiveToken.decimals ?? 6;
+        return (Number(routeInfo.expectedOutput) / 10 ** decimals).toLocaleString(undefined, {
+            maximumFractionDigits: decimals > 6 ? 6 : decimals,
+        });
+    }, [routeInfo, selectedReceiveToken]);
+
     // Required chains for wallet connection. Sourced from the pathfinder's
     // own `required_chains` (populated once a discovery-mode quote comes
     // back), which already includes source, destination, and any
@@ -387,18 +468,43 @@ export default function SendUI({
         return fallback;
     }, [requiredChainIds, sendChain, receiveChain, getChainById, sendChainData, receiveChainData]);
 
+    // A custom recipient usually makes the destination wallet unnecessary, except when a
+    // step is signed there: the source of a same-chain swap, or a final swap that has to
+    // go through the user's own wallet before the output is sent on.
+    const swapsInDestinationWallet = useMemo(
+        () => pathfinderResponse !== null && endsWithWalletSwap(pathfinderResponse, mode),
+        [pathfinderResponse, mode],
+    );
+    const destinationWalletOptional =
+        overrideActive && receiveChain !== sendChain && !swapsInDestinationWallet;
+
+    // Sending a swap's output on to a custom recipient takes one more transaction
+    const displayedRouteInfo = useMemo(
+        () =>
+            routeInfo && overrideActive && swapsInDestinationWallet
+                ? { ...routeInfo, stepCount: routeInfo.stepCount + 1 }
+                : routeInfo,
+        [routeInfo, overrideActive, swapsInDestinationWallet],
+    );
+
     // Validation
     const isWalletReady = useMemo(() => {
         const nRequired = requiredChains.length;
-        const missingChains = requiredChains.filter((chain) => !isConnectedToChain(chain.id));
+        const missingChains = requiredChains.filter(
+            (chain) =>
+                !isConnectedToChain(chain.id) &&
+                !(destinationWalletOptional && chain.id === receiveChain),
+        );
         if (missingChains.length > 0)
             return { ready: false, missingChains, multiHop: nRequired > 2 };
         return { ready: true, missingChains: [], multiHop: nRequired > 2 };
-    }, [requiredChains, isConnectedToChain]);
+    }, [requiredChains, isConnectedToChain, destinationWalletOptional, receiveChain]);
 
     const canSubmit = useMemo(() => {
         return (
             isWalletReady.ready &&
+            (overrideTrim === "" || overrideError === null) &&
+            trustAcked &&
             pathfinderResponse?.success === true &&
             // A mock-address discovery response can't be executed - only a
             // real, address-backed quote (RESPONSE_CODE_OK) can be submitted.
@@ -411,6 +517,9 @@ export default function SendUI({
         );
     }, [
         isWalletReady,
+        overrideTrim,
+        overrideError,
+        trustAcked,
         pathfinderResponse,
         routeLoading,
         routePending,
@@ -435,6 +544,13 @@ export default function SendUI({
                     return;
                 }
                 setPathfinderResponse(freshResponse);
+                // The user has only seen the old quote. If the new one crosses the impact
+                // threshold, stop here: the form now shows it and asks for confirmation.
+                const freshImpact = getResponseImpact(freshResponse);
+                if (freshImpact && freshImpact.pct >= HIGH_IMPACT_PCT && !acknowledged) {
+                    setIsRefreshing(false);
+                    return;
+                }
             } catch {
                 setIsRefreshing(false);
                 return;
@@ -449,6 +565,7 @@ export default function SendUI({
         routeIsStale,
         refetchFresh,
         setPathfinderResponse,
+        acknowledged,
         startPreparing,
     ]);
 
@@ -465,15 +582,23 @@ export default function SendUI({
     );
 
     return (
-        <div className="space-y-4 lg:space-y-5">
+        <div className="flex flex-col gap-4 min-w-0">
             {/* Header */}
-            <div className="flex justify-between items-center">
-                <h1 className="text-2xl lg:text-3xl font-bold text-white">Transfer Assets</h1>
+            <div className="flex items-end gap-4 flex-wrap">
+                <div className="flex flex-col gap-1">
+                    <h1 className="text-2xl lg:text-[26px] font-semibold leading-tight">
+                        Transfer assets
+                    </h1>
+                    <span className="text-sm text-base-content/55">
+                        Send tokens over IBC. Pathfinder finds the route.
+                    </span>
+                </div>
+                <div className="flex-1" />
                 <WalletConnect requiredChains={requiredChains} availableChains={config.chains} />
             </div>
 
-            {/* Main Transfer Section */}
-            <div className="flex flex-col lg:flex-row lg:items-stretch gap-4 lg:gap-6">
+            {/* From / To in one card */}
+            <div className="surface-glow border border-base-content/10 rounded-2xl p-1.5 flex flex-col gap-1.5">
                 <FromSection
                     chains={config.chains}
                     availableSendTokens={availableSendTokens}
@@ -485,6 +610,8 @@ export default function SendUI({
                     receiveChain={receiveChain}
                     receiveToken={receiveToken}
                     formattedBalance={finalFormattedBalance}
+                    tokenBalance={tokenBalance}
+                    maxAmount={maxAmount}
                     insufficientBalance={finalInsufficientBalance}
                     balanceLoading={finalBalanceLoading}
                     isPending={isPending}
@@ -493,15 +620,18 @@ export default function SendUI({
                     onAmountChange={wrappedHandleAmountChange}
                     senderBalance={senderBalance}
                 />
-
-                {/* Arrow Separator */}
-                <div className="flex justify-center items-center lg:self-center">
-                    <div className="p-2 lg:p-3 bg-slate-700/50 rounded-full">
-                        <ArrowDown className="w-5 h-5 lg:hidden text-slate-400" />
-                        <ArrowRight className="w-5 h-5 hidden lg:block text-slate-400" />
-                    </div>
+                <div className="relative h-0 z-10 flex justify-center">
+                    <button
+                        type="button"
+                        onClick={handleFlip}
+                        disabled={isPending || !sendChain || !receiveChain}
+                        aria-label="Swap source and destination"
+                        title="Swap source and destination"
+                        className="absolute -top-5.5 size-9 rounded-[10px] bg-base-100 border-[3px] border-base-100 outline outline-base-content/15 text-primary flex items-center justify-center hover:bg-primary/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                        <ArrowDownUp className="size-4" strokeWidth={2.4} />
+                    </button>
                 </div>
-
                 <ToSection
                     availableReceiveChains={availableReceiveChains}
                     availableReceiveTokens={availableReceiveTokens}
@@ -511,54 +641,80 @@ export default function SendUI({
                     isPending={isPending}
                     onReceiveChainChange={handleReceiveChainChange}
                     onReceiveTokenChange={handleReceiveTokenChange}
-                />
-            </div>
-
-            {/* Route Info + Mode + Submit */}
-            <div className="space-y-3 lg:space-y-4">
-                {/* Transfer Mode Toggle */}
-                {pathfinderResponse?.success && (
-                    <div className="bg-slate-800/30 rounded-xl p-4 lg:p-5 border border-slate-700/50">
-                        <TransferModeToggle
-                            mode={mode}
-                            onModeChange={setMode}
-                            slippageBps={slippageBps}
-                            onSlippageChange={setSlippage}
-                            supportsPfm={supportsPfm}
-                            supportsWasm={supportsWasm}
-                            isDirectRoute={isDirectRoute}
-                            disabled={isPending}
-                        />
-                    </div>
-                )}
-
-                {/* Route Display */}
-                <RouteDisplay
-                    addressesPresent={addressesPresent}
-                    routeLoading={routeLoading}
-                    routePending={routePending}
-                    routeError={routeError}
-                    routeInfo={routeInfo}
-                    routeIsStale={routeIsStale}
-                    quoteAgeSeconds={quoteAgeSeconds}
+                    recipient={receiverAddress}
+                    walletAddress={walletReceiver}
+                    overrideActive={overrideActive}
+                    overrideValue={recipientOverride}
+                    overrideError={overrideError}
+                    onOverrideChange={setRecipientOverride}
+                    editing={recipientEditing}
+                    onEditingChange={setRecipientEditing}
+                    trustAcked={trustAcked}
+                    onTrustAck={(v) => setTrustAckFor(v ? overrideTrim : "")}
                     selectedReceiveToken={selectedReceiveToken}
-                    amount={amount}
-                />
-
-                {/* Submit Button */}
-                <TransferButton
-                    canSubmit={canSubmit}
-                    isPending={isPending}
-                    isRefreshing={isRefreshing}
-                    isWalletReady={isWalletReady}
-                    pathfinderSuccess={pathfinderResponse?.success ?? false}
-                    routeLoading={routeLoading}
-                    routePending={routePending}
-                    routeIsStale={routeIsStale}
-                    mode={mode}
-                    onSubmit={handleSubmit}
+                    outputLabel={outputLabel}
+                    quoteLoading={(routeLoading || routePending) && isReadyToQuery}
+                    impact={impact}
                 />
             </div>
+
+            {/* Mode + slippage */}
+            {pathfinderResponse?.success && (
+                <TransferModeToggle
+                    mode={mode}
+                    onModeChange={setMode}
+                    slippageBps={slippageBps}
+                    onSlippageChange={setSlippage}
+                    supportsPfm={supportsPfm}
+                    supportsWasm={supportsWasm}
+                    isDirectRoute={isDirectRoute}
+                    disabled={isPending}
+                />
+            )}
+
+            {/* Route */}
+            <RouteDisplay
+                addressesPresent={addressesPresent}
+                routeLoading={routeLoading}
+                routePending={routePending}
+                routeError={routeError}
+                routeInfo={displayedRouteInfo}
+                routeIsStale={routeIsStale}
+                quoteAgeSeconds={quoteAgeSeconds}
+                selectedSendToken={selectedSendToken}
+                selectedReceiveToken={selectedReceiveToken}
+                amount={amount}
+                path={routePath}
+                swapChainId={swapChainId}
+                slippageBps={slippageBps}
+                impact={impact}
+                acknowledged={acknowledged}
+                onAcknowledge={(v) => setAckedKey(v ? ackKey : null)}
+                onRefresh={() => {
+                    void refetchFresh();
+                }}
+            />
+
+            <TransferButton
+                canSubmit={canSubmit}
+                isPending={isPending}
+                isRefreshing={isRefreshing}
+                isWalletReady={isWalletReady}
+                pathfinderSuccess={pathfinderResponse?.success ?? false}
+                routeLoading={routeLoading}
+                routePending={routePending}
+                routeIsStale={routeIsStale}
+                mode={mode}
+                highImpact={highImpact}
+                blockReason={
+                    !trustAcked
+                        ? "Confirm the recipient address to continue"
+                        : needsAcknowledge
+                          ? "Acknowledge the price impact to continue"
+                          : null
+                }
+                onSubmit={handleSubmit}
+            />
         </div>
     );
 }

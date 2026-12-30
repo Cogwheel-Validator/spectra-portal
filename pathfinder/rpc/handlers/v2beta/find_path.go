@@ -15,7 +15,7 @@ import (
 	"io"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/Cogwheel-Validator/spectra-portal/pathfinder/models"
 	"github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/handlers/common"
 	v2beta "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v2beta"
@@ -84,22 +84,22 @@ func paramsFromStreamingRequest(req *v2beta.FindPathStreamingRequest) findPathPa
 // and yields a nil map.
 func (s *FindPathServer) validateRequest(p findPathParams, allowEmpty bool) (map[string]string, error) {
 	if _, err := s.Pathfinder.GetChainInfo(p.ChainFrom); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("unknown source chain: %s", p.ChainFrom))
+		return nil, connect.Errorf(connect.CodeInvalidArgument,
+			"unknown source chain: %s", p.ChainFrom)
 	}
 	if _, err := s.Pathfinder.GetChainInfo(p.ChainTo); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("unknown destination chain: %s", p.ChainTo))
+		return nil, connect.Errorf(connect.CodeInvalidArgument,
+			"unknown destination chain: %s", p.ChainTo)
 	}
 
 	if err := common.ValidateAmount(p.AmountIn); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	if len(p.Addresses) == 0 {
 		if !allowEmpty {
-			return nil, connect.NewError(connect.CodeInvalidArgument,
-				fmt.Errorf("addresses must not be empty"))
+			return nil, connect.Errorf(connect.CodeInvalidArgument,
+				"addresses must not be empty")
 		}
 		return nil, nil
 	}
@@ -108,22 +108,22 @@ func (s *FindPathServer) validateRequest(p findPathParams, allowEmpty bool) (map
 	for _, entry := range p.Addresses {
 		chain, err := s.Pathfinder.GetChainInfo(entry.ChainId)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument,
-				fmt.Errorf("unknown chain in addresses: %s", entry.ChainId))
+			return nil, connect.Errorf(connect.CodeInvalidArgument,
+				"unknown chain in addresses: %s", entry.ChainId)
 		}
 		if _, exists := addresses[entry.ChainId]; exists {
-			return nil, connect.NewError(connect.CodeInvalidArgument,
-				fmt.Errorf("duplicate address entry for chain %s", entry.ChainId))
+			return nil, connect.Errorf(connect.CodeInvalidArgument,
+				"duplicate address entry for chain %s", entry.ChainId)
 		}
 		prefix, err := common.ValidateBech32Address(entry.Address)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument,
-				fmt.Errorf("invalid address '%s' for chain %s: %w", entry.Address, entry.ChainId, err))
+				fmt.Errorf("invalid address '%s' for chain %s: %w", entry.Address, entry.ChainId, err).Error())
 		}
 		if chain.Bech32Prefix != "" && prefix != chain.Bech32Prefix {
-			return nil, connect.NewError(connect.CodeInvalidArgument,
-				fmt.Errorf("address prefix '%s' does not match chain '%s' (expected prefix: %s)",
-					prefix, entry.ChainId, chain.Bech32Prefix))
+			return nil, connect.Errorf(connect.CodeInvalidArgument,
+				"address prefix '%s' does not match chain '%s' (expected prefix: %s)",
+				prefix, entry.ChainId, chain.Bech32Prefix)
 		}
 		addresses[entry.ChainId] = entry.Address
 	}
@@ -136,8 +136,8 @@ func (s *FindPathServer) validateRequest(p findPathParams, allowEmpty bool) (map
 		missing = append(missing, p.ChainTo)
 	}
 	if len(missing) > 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("addresses must include entries for the source and destination chains, missing: %v", missing))
+		return nil, connect.Errorf(connect.CodeInvalidArgument,
+			"addresses must include entries for the source and destination chains, missing: %v", missing)
 	}
 
 	return addresses, nil
@@ -174,7 +174,8 @@ func (s *FindPathServer) findPath(p findPathParams, allowEmpty bool) (*models.Ro
 		return nil, connect.NewError(connect.CodeInvalidArgument,
 			fmt.Errorf("route requires addresses for chains %v; supply them in the addresses field "+
 				"(send an empty addresses array to discover required chains)",
-				internalResp.MissingAddressChains))
+				internalResp.MissingAddressChains).Error(),
+		)
 	}
 	return &internalResp, nil
 }
@@ -196,15 +197,15 @@ func (s *FindPathServer) FindRoute(req *v2beta.FindPathRequest) (*models.RouteRe
 //     (RESPONSE_CODE_OK) from mock discovery (RESPONSE_CODE_MOCK_ADDRESSES) results
 func (s *FindPathServer) FindPath(
 	ctx context.Context,
-	req *connect.Request[v2beta.FindPathRequest],
-) (*connect.Response[v2beta.FindPathResponse], error) {
-	s.Logger.Info().Msgf("Request data for find path; %+v", req.Msg)
+	req *v2beta.FindPathRequest,
+) (*v2beta.FindPathResponse, error) {
+	s.Logger.Info().Msgf("Request data for find path; %+v", req)
 
-	resp, err := s.findPath(paramsFromFindPathRequest(req.Msg), true)
+	resp, err := s.findPath(paramsFromFindPathRequest(req), true)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(convertToProtoResponse(resp)), nil
+	return convertToProtoResponse(resp), nil
 }
 
 // FindPathStreaming implements a bidirectional streaming handler for path finding.
@@ -224,7 +225,7 @@ func (s *FindPathServer) FindPath(
 // the stream must carry real addresses.
 func (s *FindPathServer) FindPathStreaming(
 	ctx context.Context,
-	stream *connect.BidiStream[v2beta.FindPathStreamingRequest, v2beta.FindPathStreamingResponse],
+	stream v2betaconnect.FindPathServiceFindPathStreamingServerStream,
 ) error {
 	const (
 		idleRefreshInterval = 15 * time.Second
@@ -281,12 +282,12 @@ func (s *FindPathServer) FindPathStreaming(
 			return ctx.Err()
 
 		case <-firstMsgTimer.C:
-			return connect.NewError(connect.CodeDeadlineExceeded,
-				fmt.Errorf("stream closed: no request received within %s", firstMsgTimeout))
+			return connect.Errorf(connect.CodeDeadlineExceeded,
+				"stream closed: no request received within %s", firstMsgTimeout)
 
 		case <-lifetimeTimer.C:
-			return connect.NewError(connect.CodeResourceExhausted,
-				fmt.Errorf("stream closed: maximum lifetime of %s reached, reconnect to continue", maxStreamLifetime))
+			return connect.Errorf(connect.CodeResourceExhausted,
+				"stream closed: maximum lifetime of %s reached, reconnect to continue", maxStreamLifetime)
 
 		case result := <-recvCh:
 			if result.err != nil {

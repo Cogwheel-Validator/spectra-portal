@@ -17,6 +17,7 @@ import clientLogger from "@/lib/clientLogger";
 import { injectiveAccountParser } from "@/lib/injective/account";
 import { sendEthermintLedgerTransaction } from "@/lib/injective/ledger";
 import { signAndBroadcastEthermintDirect, simulateEthermintTx } from "@/lib/injective/tx";
+import type { MsgResponse } from "@/lib/osmosis/swapOutput";
 import { createSigningTypes } from "@/lib/signingTypes";
 import {
     getWalletProviderAsync,
@@ -47,6 +48,8 @@ export interface TransactionResult {
     transactionHash: string;
     code: number;
     height?: number;
+    /** Not available for ethermint chains */
+    msgResponses?: readonly MsgResponse[];
 }
 
 export interface TransactionOptions {
@@ -601,7 +604,11 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
                     client = await SigningStargateClient.connectWithSigner(
                         randomHealthyRpc,
                         offlineSigner,
-                        { gasPrice, registry, aminoTypes },
+                        {
+                            gasPrice,
+                            registry,
+                            aminoTypes,
+                        },
                     );
                 } catch (error) {
                     clientLogger.error(
@@ -649,6 +656,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
                         transactionHash: result.transactionHash,
                         code: result.code,
                         height: result.height,
+                        msgResponses: result.msgResponses,
                     };
                 }
 
@@ -658,6 +666,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
                     transactionHash: result.transactionHash,
                     code: result.code,
                     height: result.height,
+                    msgResponses: result.msgResponses,
                 };
             } catch (error) {
                 clientLogger.error("Failed to sign and broadcast transaction:", error);

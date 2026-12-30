@@ -1,30 +1,32 @@
 /** biome-ignore-all lint/correctness/noUnknownProperty: <daisyui theme plugin> */
 @import "tailwindcss";
 @import "tw-animate-css";
-/*---break--- */
-@custom-variant dark (&:is(.dark *));
-@plugin "daisyui";
 
+/* Themes mirror the Spectra explorer (apps/frontend) so the portal and the
+   explorer share one palette. next-themes sets data-theme on <html>. */
+@plugin "daisyui" {
+    themes: false;
+}
 @plugin "daisyui/theme" {
-    name: "spectra-ibc";
+    name: "dark";
     default: true;
     prefersdark: true;
     color-scheme: "dark";
     --color-base-100: oklch(27% 0.041 260.031);
-    --color-base-200: oklch(28% 0.091 267.935);
-    --color-base-300: oklch(25% 0.09 281.288);
+    --color-base-200: oklch(20% 0.042 265.755);
+    --color-base-300: oklch(12% 0.042 264.695);
     --color-base-content: oklch(96% 0.007 247.896);
     --color-primary: oklch(70% 0.213 47.604);
     --color-primary-content: oklch(0% 0 0);
-    --color-secondary: oklch(62% 0.194 149.214);
-    --color-secondary-content: oklch(100% 0 0);
+    --color-secondary: oklch(54% 0.245 262.881);
+    --color-secondary-content: oklch(98% 0.003 247.858);
     --color-accent: oklch(77% 0.152 181.912);
     --color-accent-content: oklch(26% 0.065 152.934);
     --color-neutral: oklch(37% 0.034 259.733);
     --color-neutral-content: oklch(98% 0.002 247.839);
     --color-info: oklch(68% 0.169 237.323);
     --color-info-content: oklch(97% 0.013 236.62);
-    --color-success: oklch(76% 0.177 163.223);
+    --color-success: oklch(52% 0.154 150.069);
     --color-success-content: oklch(98% 0.018 155.826);
     --color-warning: oklch(79% 0.184 86.047);
     --color-warning-content: oklch(25% 0.092 26.042);
@@ -40,44 +42,46 @@
     --noise: 0;
 }
 
-@theme inline {
-    --color-background: var(--background);
-    --color-foreground: var(--foreground);
-    --font-sans: var(--font-geist-sans);
-    --font-mono: var(--font-geist-mono);
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar: var(--sidebar);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
-    --color-ring: var(--ring);
-    --color-input: var(--input);
-    --color-border: var(--border);
-    --color-destructive: var(--destructive);
-    --color-accent-foreground: var(--accent-foreground);
-    --color-accent: var(--accent);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-muted: var(--muted);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-primary: var(--primary);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-popover: var(--popover);
-    --color-card-foreground: var(--card-foreground);
-    --color-card: var(--card);
-    --radius-sm: calc(var(--radius) - 4px);
-    --radius-md: calc(var(--radius) - 2px);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) + 4px);
+@plugin "daisyui/theme" {
+    name: "light";
+    default: false;
+    prefersdark: false;
+    color-scheme: "light";
+    --color-base-100: oklch(99% 0.002 247.896);
+    --color-base-200: oklch(96% 0.004 247.896);
+    --color-base-300: oklch(91% 0.008 260.031);
+    --color-base-content: oklch(22% 0.02 264.695);
+    --color-primary: oklch(62% 0.2 47.604);
+    /* Dark text on the light-theme orange: 4.8:1, passes AA (white was 3.8:1). */
+    --color-primary-content: oklch(18% 0.03 47.604);
+    --color-secondary: oklch(50% 0.22 262.881);
+    --color-secondary-content: oklch(98% 0.003 247.858);
+    --color-accent: oklch(60% 0.14 181.912);
+    --color-accent-content: oklch(98% 0.01 181.912);
+    --color-neutral: oklch(30% 0.03 259.733);
+    --color-neutral-content: oklch(98% 0.002 247.839);
+    --color-info: oklch(58% 0.16 237.323);
+    --color-info-content: oklch(98% 0.01 237.323);
+    --color-success: oklch(48% 0.14 150.069);
+    --color-success-content: oklch(98% 0.018 155.826);
+    --color-warning: oklch(72% 0.18 86.047);
+    --color-warning-content: oklch(22% 0.09 86.047);
+    --color-error: oklch(58% 0.22 16.439);
+    --color-error-content: oklch(98% 0.015 12.422);
+    --radius-selector: 1rem;
+    --radius-field: 0.5rem;
+    --radius-box: 1rem;
+    --size-selector: 0.25rem;
+    --size-field: 0.25rem;
+    --border: 1px;
+    --depth: 0;
+    --noise: 0;
+}
+
+@theme {
+    --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+    --font-mono:
+        var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
@@ -143,111 +147,500 @@
     }
 }
 
-h1,
-h2,
-button,
-h3,
-h4,
-h5,
-h6,
-th {
-    font-family: var(--font-expletus-sans);
+/* Typography is IBM Plex Sans everywhere, IBM Plex Mono via font-mono for
+   numerals, hashes and chain ids. */
+body {
+    font-family: var(--font-sans);
 }
 
-p,
-li,
-ul,
-span,
-a,
-ol,
-td {
-    font-family: var(--font-roboto);
+h1,
+h2,
+h3 {
+    text-wrap: balance;
 }
 
 p {
-    color: var(--color-stone-300);
+    text-wrap: pretty;
 }
 
-/*---break--- */
+/* amounts, hashes and chain ids line up column to column */
+.font-mono {
+    font-variant-numeric: tabular-nums;
+}
 
+@keyframes spectra-flow {
+    from {
+        left: 0;
+    }
+    to {
+        left: calc(100% - 8px);
+    }
+}
+
+@keyframes spectra-pulse {
+    0%,
+    100% {
+        opacity: 0.55;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+
+/* Landing feature strip: warm orange on the left fading to teal on the right,
+   icons alternating orange and teal. Built from theme colours so it reads in
+   both themes and follows any self-hosted re-theme if it is desired. */
+.feature-strip {
+    max-width: 72rem;
+    margin-inline: auto;
+    display: grid;
+    grid-template-columns: 1fr;
+    border-radius: 1rem;
+    overflow: hidden;
+    border: 1px solid
+        color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    background-color: var(--color-base-100);
+    background-image: linear-gradient(
+        100deg,
+        color-mix(in oklab, var(--color-primary) 15.6%, var(--color-base-100)),
+        var(--color-base-100) 42%,
+        var(--color-base-100) 58%,
+        color-mix(in oklab, var(--color-accent) 14.4%, var(--color-base-100))
+    );
+}
+
+@media (min-width: 40rem) {
+    .feature-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 64rem) {
+    .feature-strip {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+.feature-cell {
+    --tone: var(--color-primary);
+    display: flex;
+    gap: 0.875rem;
+    align-items: flex-start;
+    padding: 1.25rem;
+    min-width: 0;
+}
+
+.feature-cell:nth-child(even) {
+    --tone: var(--color-accent);
+}
+
+.feature-cell + .feature-cell {
+    border-top: 1px solid
+        color-mix(in oklab, var(--color-base-content) 10%, transparent);
+}
+
+@media (min-width: 64rem) {
+    .feature-cell + .feature-cell {
+        border-top: 0;
+        border-inline-start: 1px solid
+            color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    }
+}
+
+.feature-icon {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 9999px;
+    color: var(--tone);
+    background: color-mix(in oklab, var(--tone) 16%, transparent);
+    box-shadow:
+        inset 0 0 0 1px color-mix(in oklab, var(--tone) 45%, transparent),
+        0 0 18px -4px color-mix(in oklab, var(--tone) 42%, transparent);
+}
+
+.feature-icon svg {
+    width: 18px;
+    height: 18px;
+}
+
+.feature-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+}
+
+.feature-title {
+    font-weight: 600;
+    font-size: 1rem;
+    color: var(--color-base-content);
+}
+
+.feature-desc {
+    font-size: 13px;
+    line-height: 1.375;
+    color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+}
+
+/* Landing "Two ways to send": Smart is warm (primary), Manual is cool (accent). */
+.mode-wrap {
+    max-width: 72rem;
+    margin-inline: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+}
+
+.mode-grid {
+    display: grid;
+    gap: 1.25rem;
+}
+
+@media (min-width: 48rem) {
+    .mode-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.mode-card {
+    --tone: var(--color-primary);
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.5rem;
+    min-width: 0;
+    border-radius: 1rem;
+    background-color: var(--color-base-100);
+    background-image: linear-gradient(
+        150deg,
+        color-mix(in oklab, var(--tone) 15.6%, var(--color-base-100)),
+        var(--color-base-100) 62%
+    );
+    border: 1px solid
+        color-mix(
+            in oklab,
+            var(--tone) 27%,
+            color-mix(in oklab, var(--color-base-content) 10%, transparent)
+        );
+}
+
+.mode-card--manual {
+    --tone: var(--color-accent);
+}
+
+.mode-head {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+}
+
+.mode-icon {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 9999px;
+    color: var(--tone);
+    background: color-mix(in oklab, var(--tone) 16%, transparent);
+    box-shadow:
+        inset 0 0 0 1px color-mix(in oklab, var(--tone) 45%, transparent),
+        0 0 18px -4px color-mix(in oklab, var(--tone) 45%, transparent);
+}
+
+.mode-icon svg {
+    width: 18px;
+    height: 18px;
+}
+
+.mode-title {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    min-width: 0;
+}
+
+.mode-name {
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--color-base-content);
+}
+
+.mode-sub {
+    font-size: 13px;
+    color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+}
+
+/* Both cards answer the same questions in the same order, so they compare row by row. */
+.mode-facts {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.mode-facts > div {
+    display: grid;
+    gap: 0.125rem;
+}
+
+.mode-facts dt {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: color-mix(in oklab, var(--tone) 60%, var(--color-base-content));
+}
+
+.mode-facts dd {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.45;
+    color: color-mix(in oklab, var(--color-base-content) 85%, transparent);
+}
+
+.mode-use {
+    margin: 0;
+    margin-top: auto;
+    padding-top: 0.75rem;
+    font-size: 13px;
+    color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+    border-top: 1px solid
+        color-mix(in oklab, var(--color-base-content) 10%, transparent);
+}
+
+.mode-use strong {
+    font-weight: 600;
+    color: color-mix(in oklab, var(--color-base-content) 88%, transparent);
+}
+
+/* Pathfinder section: the picked route in orange above real alternatives in grey. */
+.route-choices {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.route-choices-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.route-choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 1rem;
+    border-radius: 0.75rem;
+    background: color-mix(in oklab, var(--color-base-content) 4%, transparent);
+    border: 1px solid
+        color-mix(in oklab, var(--color-base-content) 10%, transparent);
+}
+
+.route-choice--picked {
+    background: color-mix(in oklab, var(--color-primary) 10%, transparent);
+    border-color: color-mix(in oklab, var(--color-primary) 45%, transparent);
+}
+
+.route-path {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.route-stop {
+    display: flex;
+    align-items: center;
+}
+
+.route-link {
+    width: 1.25rem;
+    height: 2px;
+    margin-inline: 0.25rem;
+    border-radius: 1px;
+    background: color-mix(in oklab, var(--color-base-content) 22%, transparent);
+}
+
+@media (min-width: 40rem) {
+    .route-link {
+        width: 2rem;
+    }
+}
+
+.route-choice--picked .route-link {
+    background: var(--color-primary);
+}
+
+.route-choice:not(.route-choice--picked) .route-stop img {
+    opacity: 0.75;
+}
+
+.route-meta {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 13px;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+.route-choice--picked .route-meta {
+    font-weight: 600;
+    color: color-mix(
+        in oklab,
+        var(--color-primary) 70%,
+        var(--color-base-content)
+    );
+}
+
+.route-choices-caption {
+    font-size: 12px;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+/* Landing primary CTA: solid orange, no coloured glow, brighter on hover. */
+.cta-primary {
+    background: var(--color-primary);
+    color: var(--color-primary-content);
+    transition: filter 0.2s;
+}
+
+.cta-primary:hover {
+    filter: brightness(1.05);
+}
+
+/* Chain logos sit on a mid-tone plate so dark marks (Cosmos Hub) survive the dark
+   theme and pale marks (Injective) survive the light theme. */
+.chain-logo {
+    background: color-mix(
+        in oklab,
+        var(--color-base-content) 18%,
+        var(--color-base-100)
+    );
+    box-shadow: 0 0 0 1px
+        color-mix(in oklab, var(--color-base-content) 20%, transparent);
+}
+
+/* Supported-chain cards open the transfer form with that chain as the source. */
+.chain-card {
+    transition: border-color 0.2s;
+}
+
+.chain-card:hover {
+    border-color: color-mix(in oklab, var(--color-primary) 45%, transparent);
+}
+
+/* One keyboard focus treatment across the app. */
+:where(a, button, summary, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.route-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    min-width: 0;
+}
+
+.route-names {
+    font-size: 12px;
+    line-height: 1.35;
+    color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
+}
+
+.mode-name {
+    margin: 0;
+}
+
+/* Decorative loops (route dot, spinners, pulses) hold still for reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+        /* biome-ignore lint/complexity/noImportantStyles: must beat per-element animation utilities */
+        animation-duration: 0.01ms !important;
+        /* biome-ignore lint/complexity/noImportantStyles: must beat per-element animation utilities */
+        animation-iteration-count: 1 !important;
+        /* biome-ignore lint/complexity/noImportantStyles: must beat per-element animation utilities */
+        transition-duration: 0.01ms !important;
+    }
+}
+
+/* Warm accents so the app isn't flat grey. Both are built from the theme's
+   primary/accent colours and tuned per theme so they read in light and dark. */
 :root {
-    --radius: 0.625rem;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.129 0.042 264.695);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.129 0.042 264.695);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.129 0.042 264.695);
-    --primary: oklch(0.208 0.042 265.755);
-    --primary-foreground: oklch(0.984 0.003 247.858);
-    --secondary: oklch(0.968 0.007 247.896);
-    --secondary-foreground: oklch(0.208 0.042 265.755);
-    --muted: oklch(0.968 0.007 247.896);
-    --muted-foreground: oklch(0.554 0.046 257.417);
-    --accent: oklch(0.968 0.007 247.896);
-    --accent-foreground: oklch(0.208 0.042 265.755);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.929 0.013 255.508);
-    --input: oklch(0.929 0.013 255.508);
-    --ring: oklch(0.704 0.04 256.788);
-    --chart-1: oklch(0.646 0.222 41.116);
-    --chart-2: oklch(0.6 0.118 184.704);
-    --chart-3: oklch(0.398 0.07 227.392);
-    --chart-4: oklch(0.828 0.189 84.429);
-    --chart-5: oklch(0.769 0.188 70.08);
-    --sidebar: oklch(0.984 0.003 247.858);
-    --sidebar-foreground: oklch(0.129 0.042 264.695);
-    --sidebar-primary: oklch(0.208 0.042 265.755);
-    --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-    --sidebar-accent: oklch(0.968 0.007 247.896);
-    --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
-    --sidebar-border: oklch(0.929 0.013 255.508);
-    --sidebar-ring: oklch(0.704 0.04 256.788);
+    --glow-primary: 30%;
+    --glow-accent: 16%;
+    --card-tint: 12%;
 }
 
-/*---break--- */
-
-.dark {
-    --background: oklch(0.129 0.042 264.695);
-    --foreground: oklch(0.984 0.003 247.858);
-    --card: oklch(0.208 0.042 265.755);
-    --card-foreground: oklch(0.984 0.003 247.858);
-    --popover: oklch(0.208 0.042 265.755);
-    --popover-foreground: oklch(0.984 0.003 247.858);
-    --primary: oklch(0.929 0.013 255.508);
-    --primary-foreground: oklch(0.208 0.042 265.755);
-    --secondary: oklch(0.279 0.041 260.031);
-    --secondary-foreground: oklch(0.984 0.003 247.858);
-    --muted: oklch(0.279 0.041 260.031);
-    --muted-foreground: oklch(0.704 0.04 256.788);
-    --accent: oklch(0.279 0.041 260.031);
-    --accent-foreground: oklch(0.984 0.003 247.858);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.551 0.027 264.364);
-    --chart-1: oklch(0.488 0.243 264.376);
-    --chart-2: oklch(0.696 0.17 162.48);
-    --chart-3: oklch(0.769 0.188 70.08);
-    --chart-4: oklch(0.627 0.265 303.9);
-    --chart-5: oklch(0.645 0.246 16.439);
-    --sidebar: oklch(0.208 0.042 265.755);
-    --sidebar-foreground: oklch(0.984 0.003 247.858);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-    --sidebar-accent: oklch(0.279 0.041 260.031);
-    --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.551 0.027 264.364);
+[data-theme="light"] {
+    --glow-primary: 26%;
+    --glow-accent: 18%;
+    --card-tint: 11%;
 }
 
-/*---break--- */
+/* Page backdrop: orange glow top-right, teal glow bottom-left */
+.bg-ambient {
+    background-image:
+        radial-gradient(
+            820px 520px at 90% -6%,
+            color-mix(
+                in oklab,
+                var(--color-primary) var(--glow-primary),
+                transparent
+            ),
+            transparent 70%
+        ),
+        radial-gradient(
+            700px 520px at 2% 98%,
+            color-mix(
+                in oklab,
+                var(--color-accent) var(--glow-accent),
+                transparent
+            ),
+            transparent 70%
+        ),
+        radial-gradient(
+            420px 320px at 50% 42%,
+            color-mix(in oklab, var(--color-primary) 8%, transparent),
+            transparent 70%
+        );
+}
 
-@layer base {
-    * {
-        @apply border-border outline-ring/50;
-    }
-    body {
-        @apply bg-background text-foreground;
-    }
+/* Card surface with a faint orange wash from the top-left corner */
+.surface-glow {
+    background-image: linear-gradient(
+        135deg,
+        color-mix(
+            in oklab,
+            var(--color-primary) var(--card-tint),
+            var(--color-base-100)
+        ),
+        var(--color-base-100) 58%
+    );
+}
+
+/* Inset From/To panes: same wash, tinted from the opposite corner */
+.pane-glow {
+    background-image: linear-gradient(
+        200deg,
+        color-mix(
+            in oklab,
+            var(--color-primary) calc(var(--card-tint) * 0.9),
+            var(--color-base-300)
+        ),
+        var(--color-base-300) 60%
+    );
 }

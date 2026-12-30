@@ -6,7 +6,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	v2beta "github.com/Cogwheel-Validator/spectra-portal/pathfinder/rpc/services/pathfinder/v2beta"
 	"github.com/zeebo/assert"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -17,7 +17,9 @@ import (
 func TestListSupportedChains(t *testing.T) {
 	client := NewQueryClient(t)
 
-	resp, err := client.ListSupportedChains(context.Background(), connect.NewRequest(&emptypb.Empty{}))
+	resp, err := retryRateLimited(t, context.Background(), func(ctx context.Context) (*v2beta.ListSupportedChainsResponse, error) {
+		return client.ListSupportedChains(ctx, &emptypb.Empty{})
+	})
 	assert.NoError(t, err)
-	assert.True(t, len(resp.Msg.GetChainIds()) > 0)
+	assert.True(t, len(resp.GetChainIds()) > 0)
 }

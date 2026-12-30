@@ -1,6 +1,6 @@
 version: v2
 plugins:
-  - local: protoc-gen-ts_proto
+  - remote: buf.build/community/stephenh-ts-proto
     out: ../client_app/src/lib/generated/injective
 inputs:
   - git_repo: https://github.com/InjectiveLabs/injective-proto.git

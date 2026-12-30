@@ -24,7 +24,7 @@ export type RouteType = "direct" | "indirect" | "brokerSwap";
  */
 export interface TransferStep {
     id: string;
-    type: "ibc_transfer" | "swap" | "multi-hop" | "wasm-execution" | "multi-hop + swap";
+    type: "ibc_transfer" | "swap" | "multi-hop" | "wasm-execution" | "multi-hop + swap" | "send";
     fromChain: string;
     toChain: string;
     status: "pending" | "signing" | "broadcasting" | "confirming" | "completed" | "failed";
@@ -37,7 +37,13 @@ export interface TransferStep {
         denom?: string;
         memo?: string;
         smartContractData?: WasmData;
+        // Only for "send": the custom recipient of the swap output. The amount is unknown
+        // until the swap has executed, see withSwapOutput().
+        recipient?: string;
     };
+    // The tokens must land in the signing wallet because a later step spends them there,
+    // even when this step already reaches the destination chain.
+    keepInWallet?: boolean;
     // Only applicable for multi-hop, multi-hop + swap and wasm-execution if the transfer mode is "smart",
     // should store path data, or in this case chain ids. Usable for tracking. If the transfer mode is "manual",
     // this is not applicable.
@@ -527,11 +533,43 @@ export function useTransfer() {
 // ============================================================================
 
 /**
+ * Whether the route ends with a swap signed by the wallet on the destination chain.
+ *
+ * Such a swap spends from, and pays out to, the signing wallet. The destination wallet is
+ * therefore needed even when the user chose a custom recipient, who is paid by an extra step.
+ */
+export function endsWithWalletSwap(response: FindPathResponse, mode: TransferMode): boolean {
+    return generateStepsFromResponse(response, mode).at(-1)?.type === "swap";
+}
+
+/**
+ * Fills in the amount of the "send" step that pays a swap's output to a custom recipient.
+ * Quotes are only estimates, so the amount has to come from the executed swap.
+ *
+ * @returns the steps unchanged when the step after the swap is not a "send"
+ */
+export function withSwapOutput(
+    steps: TransferStep[],
+    swapIndex: number,
+    amountOut: string | undefined,
+): TransferStep[] {
+    return steps.map((step, i) =>
+        i === swapIndex + 1 && step.type === "send"
+            ? { ...step, metadata: { ...step.metadata, amount: amountOut } }
+            : step,
+    );
+}
+
+/**
  * Generates transfer steps from a pathfinder response
+ *
+ * @param customRecipient - Recipient on the destination chain, only when it is not the
+ *     connected wallet
  */
 export function generateStepsFromResponse(
     response: FindPathResponse,
     mode: TransferMode,
+    customRecipient?: string,
 ): TransferStep[] {
     if (!response.success) return [];
 
@@ -651,6 +689,8 @@ export function generateStepsFromResponse(
                             fromChain: leg.fromChain,
                             toChain: leg.toChain,
                             status: "pending",
+                            // The swap below spends these tokens from the signing wallet
+                            keepInWallet: true,
                             metadata: {
                                 channel: leg.channel,
                                 port: leg.port,
@@ -674,6 +714,23 @@ export function generateStepsFromResponse(
                             denom: route.swap.tokenIn?.chainDenom,
                         },
                     });
+
+                    // A swap always pays its signer. With no outbound transfer left to carry
+                    // the output to a custom recipient, it needs a transfer of its own.
+                    if (customRecipient && route.outboundLegs.length === 0) {
+                        const brokerChain = route.path[route.inboundLegs.length];
+                        steps.push({
+                            id: "send-output",
+                            type: "send",
+                            fromChain: brokerChain,
+                            toChain: brokerChain,
+                            status: "pending",
+                            metadata: {
+                                denom: route.swap.tokenOut?.chainDenom,
+                                recipient: customRecipient,
+                            },
+                        });
+                    }
                 }
 
                 route.outboundLegs.forEach((leg, index) => {

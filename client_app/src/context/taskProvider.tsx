@@ -29,7 +29,9 @@ import {
     type TransactionRecord,
     UpdateTransactionStatus,
 } from "@/lib/indexDb/dbManager";
+import { readSwapOutput } from "@/lib/osmosis/swapOutput";
 import {
+    createBankSendMessage,
     createIbcTransferMessage,
     createSplitRouteSwapMessage,
     createSwapMessage,
@@ -42,6 +44,7 @@ import {
     type TransferMode,
     type TransferStep,
     useTransfer,
+    withSwapOutput,
 } from "./transferContext";
 import { useWallet } from "./walletContext";
 
@@ -74,6 +77,8 @@ export interface TaskExecutionResult {
     txHash?: string;
     error?: string;
     isRetryable?: boolean;
+    /** What a swap actually paid out, in base units */
+    swapOutput?: string;
 }
 
 /**
@@ -173,8 +178,18 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
                 switch (step.type) {
                     case "ibc_transfer":
                     case "multi-hop": {
-                        const receiverAddress =
-                            getAddress(step.toChain) || transfer.state.receiverAddress;
+                        // The final hop goes to the recipient chosen on the form, which may
+                        // differ from the connected wallet; earlier hops use our own wallet.
+                        // A hop that feeds a swap is never final, whatever chain it lands on.
+                        const ownAddress = getAddress(step.toChain);
+                        let receiverAddress: string | null;
+                        if (step.keepInWallet) {
+                            receiverAddress = ownAddress;
+                        } else if (step.toChain === transfer.state.toChainId) {
+                            receiverAddress = transfer.state.receiverAddress || ownAddress;
+                        } else {
+                            receiverAddress = ownAddress || transfer.state.receiverAddress;
+                        }
                         if (!receiverAddress) {
                             return {
                                 success: false,
@@ -210,8 +225,9 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
                         // For 2 inbound legs: the receiver is the user's address on intermediate chain (PFM forwards)
                         const receiverMs =
                             executionMs?.ibcReceiver ||
-                            getAddress(step.toChain) ||
-                            transfer.state.receiverAddress;
+                            (step.toChain === transfer.state.toChainId
+                                ? transfer.state.receiverAddress || getAddress(step.toChain)
+                                : getAddress(step.toChain) || transfer.state.receiverAddress);
 
                         if (!receiverMs) {
                             return {
@@ -338,6 +354,23 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
                         break;
                     }
 
+                    case "send": {
+                        // Pays the output of the preceding swap to the custom recipient
+                        const { amount, denom, recipient } = step.metadata ?? {};
+                        if (!amount || !denom || !recipient) {
+                            return {
+                                success: false,
+                                error: `Could not read how much the swap paid out. The tokens are in your wallet on ${step.fromChain}; send them to the recipient from there.`,
+                            };
+                        }
+                        message = createBankSendMessage(senderAddress, recipient, {
+                            amount,
+                            denom,
+                        });
+                        tx_memo = "";
+                        break;
+                    }
+
                     default:
                         return { success: false, error: `Unknown step type: ${step.type}` };
                 }
@@ -348,7 +381,12 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
                 });
 
                 if (result.code === 0) {
-                    return { success: true, txHash: result.transactionHash };
+                    return {
+                        success: true,
+                        txHash: result.transactionHash,
+                        swapOutput:
+                            step.type === "swap" ? readSwapOutput(result.msgResponses) : undefined,
+                    };
                 } else {
                     return {
                         success: false,
@@ -373,6 +411,7 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
             sendTransaction,
             transfer.state.pathfinderResponse,
             transfer.state.receiverAddress,
+            transfer.state.toChainId,
             transfer.state.slippageBps,
         ],
     );
@@ -383,7 +422,7 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
      */
     const executeStepsWithTracking = useCallback(
         async (
-            steps: TransferStep[],
+            initialSteps: TransferStep[],
             startIndex: number,
             config: ClientConfig,
             mode: TransferMode,
@@ -394,6 +433,7 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
                 return { success: false, error: "Database not ready" };
             }
 
+            let steps = initialSteps;
             for (let i = startIndex; i < steps.length; i++) {
                 const step = steps[i];
 
@@ -540,6 +580,13 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
                         txHash: result.txHash,
                     });
 
+                    // The next step may forward what this swap paid out. Stored in the
+                    // transfer state as well, so that a retry of that step still knows it.
+                    if (step.type === "swap" && steps[i + 1]?.type === "send") {
+                        steps = withSwapOutput(steps, i, result.swapOutput);
+                        transfer.updateStep(i + 1, { metadata: steps[i + 1].metadata });
+                    }
+
                     // Update database
                     if (dbRecordId != null) {
                         await UpdateTransactionStatus(db, {
@@ -605,7 +652,10 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
 
             try {
                 // Generate steps from the pathfinder response
-                const steps = generateStepsFromResponse(response, mode);
+                const { receiverAddress, toChainId } = transfer.state;
+                const customRecipient =
+                    receiverAddress !== getAddress(toChainId) ? receiverAddress : undefined;
+                const steps = generateStepsFromResponse(response, mode, customRecipient);
                 const chainPath = extractChainPath(response);
 
                 if (steps.length === 0) {
@@ -675,7 +725,7 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
                 setIsExecuting(false);
             }
         },
-        [db, transfer, executeStepsWithTracking],
+        [db, transfer, executeStepsWithTracking, getAddress],
     );
 
     /**
