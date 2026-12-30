@@ -89,7 +89,11 @@ export default function TransferModeToggle({
 
             <p className="text-sm leading-relaxed text-base-content/70">{description}</p>
 
-            {smartActive && (
+            {/*Not the best way to do it.
+               TODO: In the future we need to verify if there is a swap operation.
+               For now just show it but it might be confusing.
+            */}
+            {showSmartOption && (
                 <div className="flex items-center gap-2.5 flex-wrap pt-3 border-t border-base-content/10">
                     <SlidersHorizontal className="size-3.75 text-base-content/55" />
                     <span className="text-[13px] font-medium">Slippage tolerance</span>
@@ -124,7 +128,7 @@ export default function TransferModeToggle({
                     />
                 </div>
             )}
-            {smartActive && slippageBps > 300 && (
+            {showSmartOption && slippageBps > 300 && (
                 <p className="text-xs text-warning">
                     High slippage may result in an unfavorable rate.
                 </p>
