@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -205,9 +206,12 @@ func newTradeFixture(t *testing.T) *tradeFixture {
 // swap the broker refuses to quote is not by itself a routing bug:
 //   - Swaps of an asset listed under [[not_tradable]] in e2e/test_cases.toml
 //     are skipped without being requested.
-//   - Any other swap the broker refuses is skipped with the broker's reason,
-//     and judged at the end by checkQuoteConsistency, which fails the test
-//     when the refusals look like a pathfinder problem rather than a market one.
+//   - Any other swap the broker refuses for lack of a market or liquidity is
+//     skipped with the broker's reason, and judged at the end by
+//     checkQuoteConsistency, which fails the test when the refusals look like a
+//     pathfinder problem rather than a market one.
+//   - Any other broker error (server error, connection failure, unknown denom)
+//     fails the trade: see brokerRefusedQuote.
 func TestAllTrades(t *testing.T) {
 	if testing.Short() {
 		t.Skip("TestAllTrades sends one request per token pair; skipped in -short mode")
@@ -236,12 +240,37 @@ func TestAllTrades(t *testing.T) {
 	f.checkQuoteConsistency(t)
 }
 
-// brokerRefusedQuote reports whether a failed response means "a route exists
-// but the broker would not quote the swap" (no market, not enough liquidity),
-// as opposed to the pathfinder finding no route at all. The response carries
-// no code for this, so it is recognised by the server's error text.
+// brokerHTTPFailure matches the error of a swap whose last broker request was
+// answered with a non-200 status, capturing the status and the response body.
+// Route-building failures and requests that never got an answer do not match.
+var brokerHTTPFailure = regexp.MustCompile(
+	`(?s)^Broker swap route found but query failed: broker query failed: \S+ query failed after \d+ attempts: ` +
+		`(?:failover |request failed after \d+ retries: )?HTTP (\d{3}): (.*)$`)
+
+// marketRefusals are the SQS messages (osmosis-labs/sqs, domain/errors.go) that
+// say the pools cannot serve a swap of two denoms SQS does know.
+var marketRefusals = []string{
+	"no candidate routes found",
+	"best we can do is no tokens out",
+	"desired output cannot be produced by the available routes",
+	"amount out is zero",
+	"not enough liquidity to complete swap",
+	"insufficient balance of token",
+}
+
+// brokerRefusedQuote reports whether a failed response is a confirmed market
+// refusal: the broker answered with a client error (4xx) saying there is no
+// market or not enough liquidity for the swap. Everything else - 5xx answers,
+// connection errors, unknown denoms, route-building errors - is a failure. The
+// response carries no code for this, so it is recognised by the error text.
 func brokerRefusedQuote(errorMessage string) bool {
-	return strings.HasPrefix(errorMessage, "Broker swap route found but")
+	match := brokerHTTPFailure.FindStringSubmatch(errorMessage)
+	if match == nil || match[1][0] != '4' {
+		return false
+	}
+	return slices.ContainsFunc(marketRefusals, func(refusal string) bool {
+		return strings.Contains(match[2], refusal)
+	})
 }
 
 // recordQuote notes whether the broker quoted the from -> to asset pair for
@@ -352,7 +381,7 @@ func (f *tradeFixture) checkTrade(t *testing.T, from, to tradeToken) {
 			f.recordQuote(t, from, to, false, msg.GetErrorMessage())
 			t.Skipf("broker refused to quote this swap (judged at the end of TestAllTrades): %s", msg.GetErrorMessage())
 		}
-		t.Fatalf("no route: %s", msg.GetErrorMessage())
+		t.Fatalf("pathfinder returned no route: %s", msg.GetErrorMessage())
 	}
 	if isSwap {
 		f.recordQuote(t, from, to, true, "")

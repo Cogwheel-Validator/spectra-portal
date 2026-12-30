@@ -164,3 +164,8 @@ type = "multihop_swap"
 origin_chain = "juno-1"
 base_denom = "cw20:juno168ctmpyppk90d34p3jjy658zf5a5l3w8wk35wht6ccqj4mr0yv8s4j5awr"
 reason = "NETA: SQS rejects its Osmosis denom as 'not a valid chain denom'"
+
+[[not_tradable]]
+origin_chain = "osmosis-1"
+base_denom = "factory/osmo1z0qrq605sjgcqpylfl4aa6s90x738j7m58wyatt0tdzflg2ha26q67k743/wbtc"
+reason = "WBTC: SQS rejects its Osmosis denom as 'not a valid chain denom'"
