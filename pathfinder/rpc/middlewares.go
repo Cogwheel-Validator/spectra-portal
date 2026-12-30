@@ -248,7 +248,7 @@ func recoverInterceptor() connect.ServerInterceptor {
 					return
 				}
 				// Let net/http abort the response as the panic intends.
-				if errors.Is(err, http.ErrAbortHandler) {
+				if panicErr, ok := p.(error); ok && errors.Is(panicErr, http.ErrAbortHandler) {
 					panic(p)
 				}
 				Logger.Error().
