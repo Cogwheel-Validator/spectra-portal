@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { AddressSpendableBalanceResponse } from "@/components/modules/cosmosApiData";
 import type { ClientToken } from "@/components/modules/tomlTypes";
 import { useGetAddressBalance } from "@/lib/apiQueries/fetchApiData";
+import { humanToBaseUnits } from "@/lib/utils";
 
 interface UseBalanceValidationReturn {
     tokenBalance: string | null;
@@ -41,7 +42,8 @@ export function useBalanceValidation(
     const insufficientBalance = useMemo(() => {
         if (!tokenBalance || !amount || !selectedSendToken) return false;
         const decimals = selectedSendToken.decimals ?? 6;
-        const amountInSmallestUnit = BigInt(Math.floor(Number(amount) * 10 ** decimals));
+        // Exact conversion: going through a float can round Max above the balance
+        const amountInSmallestUnit = BigInt(humanToBaseUnits(amount, decimals));
         const balanceInSmallestUnit = BigInt(tokenBalance);
         return amountInSmallestUnit > balanceInSmallestUnit;
     }, [tokenBalance, amount, selectedSendToken]);

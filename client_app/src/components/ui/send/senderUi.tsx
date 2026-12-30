@@ -4,13 +4,13 @@ import { ArrowDownUp } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ClientChain, ClientConfig, ClientToken } from "@/components/modules/tomlTypes";
 import FromSection from "@/components/ui/send/fromSection";
-import { getImpact, HIGH_IMPACT_PCT } from "@/components/ui/send/priceImpact";
+import { getResponseImpact, HIGH_IMPACT_PCT } from "@/components/ui/send/priceImpact";
 import RouteDisplay from "@/components/ui/send/routeDisplay";
 import ToSection from "@/components/ui/send/toSection";
 import TransferButton from "@/components/ui/send/transferButton";
 import TransferModeToggle from "@/components/ui/send/transferModeToggle";
 import WalletConnect from "@/components/ui/wallet/walletConnect";
-import { useTransfer } from "@/context/transferContext";
+import { endsWithWalletSwap, useTransfer } from "@/context/transferContext";
 import { useWallet } from "@/context/walletContext";
 import { useBalanceValidation } from "@/hooks/useBalanceValidation";
 import { useDebouncedCallback } from "@/hooks/useDebounce";
@@ -18,6 +18,7 @@ import { usePathfinderQuery } from "@/hooks/usePathfinderQuery";
 import { useRouteInfo } from "@/hooks/useRouteInfo";
 import { useTransferFormState } from "@/hooks/useTransferFormState";
 import { validateRecipientAddress } from "@/lib/address";
+import { spendableBalance } from "@/lib/fees";
 import {
     type ChainAddress,
     ResponseCode,
@@ -394,17 +395,13 @@ export default function SendUI({
         setTransferMode,
     ]);
 
-    // Plain decimal balance (no digit grouping) used by the Half / Max buttons
-    const maxAmount = useMemo(() => {
-        if (!finalTokenBalance || !selectedSendToken) return "";
-        const decimals = selectedSendToken.decimals ?? 6;
-        const raw = BigInt(finalTokenBalance)
-            .toString()
-            .padStart(decimals + 1, "0");
-        const whole = raw.slice(0, raw.length - decimals);
-        const frac = raw.slice(raw.length - decimals).replace(/0+$/, "");
-        return frac ? `${whole}.${frac}` : whole;
-    }, [finalTokenBalance, selectedSendToken]);
+    // Base-unit balances used by the Half / Max buttons. Max leaves enough of the chain's
+    // fee token behind to pay for the transaction.
+    const tokenBalance = useMemo(() => BigInt(finalTokenBalance ?? "0"), [finalTokenBalance]);
+    const maxAmount = useMemo(
+        () => spendableBalance(tokenBalance, sendChainData, selectedSendToken?.denom ?? ""),
+        [tokenBalance, sendChainData, selectedSendToken],
+    );
 
     // Chains the route passes through, source first. Falls back to the two endpoints.
     const routePath = useMemo((): ClientChain[] => {
@@ -430,10 +427,7 @@ export default function SendUI({
             : null;
 
     // Price impact exists only for swaps; it is the portal's only value signal (no USD prices)
-    const impact = useMemo(
-        () => (swapChainId !== null && routeInfo ? getImpact(routeInfo.priceImpact) : null),
-        [swapChainId, routeInfo],
-    );
+    const impact = useMemo(() => getResponseImpact(pathfinderResponse), [pathfinderResponse]);
     const highImpact = impact !== null && impact.pct >= HIGH_IMPACT_PCT;
 
     // A high price impact must be acknowledged for this exact quote's inputs
@@ -474,18 +468,37 @@ export default function SendUI({
         return fallback;
     }, [requiredChainIds, sendChain, receiveChain, getChainById, sendChainData, receiveChainData]);
 
+    // A custom recipient usually makes the destination wallet unnecessary, except when a
+    // step is signed there: the source of a same-chain swap, or a final swap that has to
+    // go through the user's own wallet before the output is sent on.
+    const swapsInDestinationWallet = useMemo(
+        () => pathfinderResponse !== null && endsWithWalletSwap(pathfinderResponse, mode),
+        [pathfinderResponse, mode],
+    );
+    const destinationWalletOptional =
+        overrideActive && receiveChain !== sendChain && !swapsInDestinationWallet;
+
+    // Sending a swap's output on to a custom recipient takes one more transaction
+    const displayedRouteInfo = useMemo(
+        () =>
+            routeInfo && overrideActive && swapsInDestinationWallet
+                ? { ...routeInfo, stepCount: routeInfo.stepCount + 1 }
+                : routeInfo,
+        [routeInfo, overrideActive, swapsInDestinationWallet],
+    );
+
     // Validation
     const isWalletReady = useMemo(() => {
         const nRequired = requiredChains.length;
-        // With a custom recipient the destination wallet isn't needed
         const missingChains = requiredChains.filter(
             (chain) =>
-                !isConnectedToChain(chain.id) && !(overrideActive && chain.id === receiveChain),
+                !isConnectedToChain(chain.id) &&
+                !(destinationWalletOptional && chain.id === receiveChain),
         );
         if (missingChains.length > 0)
             return { ready: false, missingChains, multiHop: nRequired > 2 };
         return { ready: true, missingChains: [], multiHop: nRequired > 2 };
-    }, [requiredChains, isConnectedToChain, overrideActive, receiveChain]);
+    }, [requiredChains, isConnectedToChain, destinationWalletOptional, receiveChain]);
 
     const canSubmit = useMemo(() => {
         return (
@@ -531,6 +544,13 @@ export default function SendUI({
                     return;
                 }
                 setPathfinderResponse(freshResponse);
+                // The user has only seen the old quote. If the new one crosses the impact
+                // threshold, stop here: the form now shows it and asks for confirmation.
+                const freshImpact = getResponseImpact(freshResponse);
+                if (freshImpact && freshImpact.pct >= HIGH_IMPACT_PCT && !acknowledged) {
+                    setIsRefreshing(false);
+                    return;
+                }
             } catch {
                 setIsRefreshing(false);
                 return;
@@ -545,6 +565,7 @@ export default function SendUI({
         routeIsStale,
         refetchFresh,
         setPathfinderResponse,
+        acknowledged,
         startPreparing,
     ]);
 
@@ -589,6 +610,7 @@ export default function SendUI({
                     receiveChain={receiveChain}
                     receiveToken={receiveToken}
                     formattedBalance={finalFormattedBalance}
+                    tokenBalance={tokenBalance}
                     maxAmount={maxAmount}
                     insufficientBalance={finalInsufficientBalance}
                     balanceLoading={finalBalanceLoading}
@@ -656,7 +678,7 @@ export default function SendUI({
                 routeLoading={routeLoading}
                 routePending={routePending}
                 routeError={routeError}
-                routeInfo={routeInfo}
+                routeInfo={displayedRouteInfo}
                 routeIsStale={routeIsStale}
                 quoteAgeSeconds={quoteAgeSeconds}
                 selectedSendToken={selectedSendToken}

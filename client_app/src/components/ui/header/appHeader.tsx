@@ -3,7 +3,7 @@
 import { ArrowLeftRight, FileText, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, useEffect, useRef, useState } from "react";
 import ThemeToggleButton from "@/lib/theme/ThemeToggleButton";
 import { ThemedImage } from "../common/themedImage";
 
@@ -23,6 +23,19 @@ export default function AppHeader(): JSX.Element {
     // Close the phone menu on navigation
     // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is the trigger
     useEffect(() => setOpen(false), [pathname]);
+
+    // Escape dismisses the phone menu and hands focus back to its toggle
+    const toggleRef = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+        if (!open) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== "Escape") return;
+            setOpen(false);
+            toggleRef.current?.focus();
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, [open]);
 
     const nav = (
         <>
@@ -82,6 +95,7 @@ export default function AppHeader(): JSX.Element {
                 <div className="flex-1" />
                 <ThemeToggleButton className="size-9 inline-flex items-center justify-center rounded-lg border border-base-content/15 text-base-content/75 hover:text-base-content hover:bg-base-content/5 transition-colors" />
                 <button
+                    ref={toggleRef}
                     type="button"
                     className="md:hidden size-9 inline-flex items-center justify-center rounded-lg border border-base-content/15"
                     onClick={() => setOpen((v) => !v)}

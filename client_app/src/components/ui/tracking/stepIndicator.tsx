@@ -18,6 +18,7 @@ const TYPE_LABEL: Record<string, string> = {
     "multi-hop": "Multi-hop",
     "multi-hop + swap": "Multi-hop + swap",
     swap: "DEX swap",
+    send: "Send to recipient",
     "wasm-execution": "Smart contract",
 };
 

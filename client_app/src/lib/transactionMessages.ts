@@ -1,6 +1,6 @@
 import { toUtf8 } from "@cosmjs/encoding";
 import type { EncodeObject } from "@cosmjs/proto-signing";
-import type { MsgTransferEncodeObject } from "@cosmjs/stargate";
+import type { MsgSendEncodeObject, MsgTransferEncodeObject } from "@cosmjs/stargate";
 import type {
     SwapAmountInRoute,
     SwapAmountInSplitRoute,
@@ -44,6 +44,20 @@ export function createIbcTransferMessage(
             timeoutTimestamp,
             memo,
         },
+    };
+}
+
+/**
+ * Creates a plain token transfer between two accounts on the same chain
+ */
+export function createBankSendMessage(
+    fromAddress: string,
+    toAddress: string,
+    token: { amount: string; denom: string },
+): MsgSendEncodeObject {
+    return {
+        typeUrl: "/cosmos.bank.v1beta1.MsgSend",
+        value: { fromAddress, toAddress, amount: [token] },
     };
 }
 

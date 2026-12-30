@@ -1,5 +1,6 @@
 import { AlertTriangle, TrendingDown } from "lucide-react";
 import type { JSX } from "react";
+import type { FindPathResponse } from "@/lib/generated/pathfinder/v2beta/pathfinder_v2beta_find_path_pb";
 
 /**
  * Price impact comes straight from the Pathfinder swap quote (a negative
@@ -10,6 +11,19 @@ export type ImpactLevel = "none" | "low" | "medium" | "high";
 
 /** Impact at or above this (in %) must be acknowledged before the transfer can start. */
 export const HIGH_IMPACT_PCT = 3;
+/** Impact at or above this (in %) is medium. */
+const MEDIUM_IMPACT_PCT = 1;
+/** The scale is linear from 0% up to this; anything above sits at its end. */
+const SCALE_MAX_PCT = 6;
+
+/** Position of an impact (in %) on the scale, as a CSS percentage. */
+export function scalePosition(pct: number): string {
+    return `${(Math.min(pct, SCALE_MAX_PCT) / SCALE_MAX_PCT) * 100}%`;
+}
+
+const mediumMark = scalePosition(MEDIUM_IMPACT_PCT);
+const highMark = scalePosition(HIGH_IMPACT_PCT);
+const SCALE_BACKGROUND = `linear-gradient(90deg, var(--color-success) 0 ${mediumMark}, var(--color-warning) ${mediumMark} ${highMark}, var(--color-error) ${highMark} 100%)`;
 
 export interface ImpactInfo {
     /** absolute impact in percent, e.g. 1.25 */
@@ -29,7 +43,7 @@ export function getImpact(priceImpactFraction: number): ImpactInfo {
             text: "The swap barely moves the pool price.",
         };
     }
-    if (pct < 1) {
+    if (pct < MEDIUM_IMPACT_PCT) {
         return {
             pct,
             level: "low",
@@ -51,6 +65,12 @@ export function getImpact(priceImpactFraction: number): ImpactInfo {
         label: "High",
         text: "This swap is large for the pool and you will get a much worse rate than the spot price. Consider sending a smaller amount.",
     };
+}
+
+/** Price impact of a quote, or null when it involves no swap. */
+export function getResponseImpact(response: FindPathResponse | null): ImpactInfo | null {
+    if (!response?.success || response.route.case !== "brokerSwap") return null;
+    return getImpact(Number.parseFloat(response.route.value.swap?.priceImpact ?? "0"));
 }
 
 export const impactStyles: Record<
@@ -123,8 +143,6 @@ export function PriceImpactPanel({
     onAcknowledge: (v: boolean) => void;
 }): JSX.Element {
     const s = impactStyles[impact.level];
-    // 0% .. 6%+ maps onto the scale
-    const markerLeft = `${(Math.min(impact.pct, 6) / 6) * 100}%`;
     return (
         <div className={`mx-5 mb-4 p-4 rounded-xl border flex flex-col gap-3 ${s.box}`}>
             <div className="flex items-center gap-4 flex-wrap">
@@ -152,21 +170,25 @@ export function PriceImpactPanel({
                 <div aria-hidden="true" className="flex flex-col gap-1.5 w-full sm:w-55">
                     <div
                         className="relative h-2 rounded opacity-85"
-                        style={{
-                            background:
-                                "linear-gradient(90deg, var(--color-success) 0 33%, var(--color-warning) 33% 66%, var(--color-error) 66% 100%)",
-                        }}
+                        style={{ background: SCALE_BACKGROUND }}
                     >
                         <span
                             className="absolute -top-1 w-1.5 h-4 rounded-sm bg-base-content border-2 border-base-100"
-                            style={{ left: markerLeft, transform: "translateX(-50%)" }}
+                            style={{
+                                left: scalePosition(impact.pct),
+                                transform: "translateX(-50%)",
+                            }}
                         />
                     </div>
-                    <div className="flex justify-between font-mono text-[10.5px] text-base-content/55">
-                        <span>0%</span>
-                        <span>1%</span>
-                        <span>3%</span>
-                        <span>6%+</span>
+                    <div className="relative h-4 font-mono text-[10.5px] text-base-content/55">
+                        <span className="absolute left-0">0%</span>
+                        <span className="absolute -translate-x-1/2" style={{ left: mediumMark }}>
+                            {MEDIUM_IMPACT_PCT}%
+                        </span>
+                        <span className="absolute -translate-x-1/2" style={{ left: highMark }}>
+                            {HIGH_IMPACT_PCT}%
+                        </span>
+                        <span className="absolute right-0">{SCALE_MAX_PCT}%+</span>
                     </div>
                 </div>
             </div>

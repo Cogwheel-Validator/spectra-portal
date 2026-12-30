@@ -17,8 +17,10 @@ interface FromSectionProps {
     receiveChain: string;
     receiveToken: string;
     formattedBalance: string | null;
-    /** spendable balance as a plain decimal string, for Half / Max */
-    maxAmount?: string;
+    /** whole balance in base units, for Half */
+    tokenBalance?: bigint;
+    /** balance minus the fee reserve in base units, for Max */
+    maxAmount?: bigint;
     insufficientBalance: boolean;
     balanceLoading: boolean;
     isPending: boolean;
@@ -50,6 +52,7 @@ export default function FromSection({
     receiveChain,
     receiveToken,
     formattedBalance,
+    tokenBalance,
     maxAmount,
     insufficientBalance,
     balanceLoading,
@@ -113,7 +116,8 @@ export default function FromSection({
                 onChange={onAmountChange}
                 token={selectedSendToken}
                 disabled={isPending || !receiveChain || !receiveToken}
-                balance={maxAmount}
+                balance={tokenBalance}
+                maxAmount={maxAmount}
                 label="Amount to send"
                 hasError={insufficientBalance}
             />

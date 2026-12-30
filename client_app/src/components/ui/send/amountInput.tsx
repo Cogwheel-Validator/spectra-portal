@@ -2,14 +2,17 @@
 
 import { useCallback } from "react";
 import type { ClientToken } from "@/components/modules/tomlTypes";
+import { baseUnitsToDecimalString } from "@/lib/utils";
 
 interface AmountInputProps {
     value: string;
     onChange: (value: string) => void;
     token: ClientToken | null;
     disabled?: boolean;
-    /** Spendable balance as a plain decimal string (no grouping), used by Half / Max */
-    balance?: string;
+    /** Whole balance in base units, used by Half */
+    balance?: bigint;
+    /** Balance left after setting transaction fees aside, in base units, used by Max */
+    maxAmount?: bigint;
     label?: string;
     hasError?: boolean;
     placeholder?: string;
@@ -20,7 +23,8 @@ export default function AmountInput({
     onChange,
     token,
     disabled = false,
-    balance,
+    balance = 0n,
+    maxAmount = 0n,
     label = "Amount",
     hasError = false,
     placeholder,
@@ -37,18 +41,19 @@ export default function AmountInput({
     );
 
     const handleMaxClick = useCallback(() => {
-        if (balance) onChange(balance);
-    }, [balance, onChange]);
+        if (token) onChange(baseUnitsToDecimalString(maxAmount, token.decimals ?? 6));
+    }, [maxAmount, token, onChange]);
 
     const handleHalfClick = useCallback(() => {
-        if (!balance || !token) return;
-        const half = Number.parseFloat(balance) / 2;
-        // Trim to the token's precision so the value stays valid in base units
-        onChange(half.toFixed(Math.min(token.decimals ?? 6, 8)).replace(/\.?0+$/, ""));
-    }, [balance, token, onChange]);
+        if (!token) return;
+        const half = balance / 2n;
+        // On a tiny balance even half can eat into what the fees need
+        const amount = half < maxAmount ? half : maxAmount;
+        onChange(baseUnitsToDecimalString(amount, token.decimals ?? 6));
+    }, [balance, maxAmount, token, onChange]);
 
     const isDisabled = disabled || !token;
-    const canQuick = !!balance && !isDisabled && Number.parseFloat(balance) > 0;
+    const canQuick = !isDisabled && maxAmount > 0n;
 
     return (
         <div className="flex items-center gap-2.5">
